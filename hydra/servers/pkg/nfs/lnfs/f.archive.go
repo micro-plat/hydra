@@ -75,6 +75,9 @@ func (l *local) Restore(name string) error {
 
 //deleteArchivedTo 核心删除：删除冷存文件并移除FPS条目（不落盘.fp）
 func (l *local) deleteArchivedTo(name string) error {
+	if fx, ok := l.FPS.Get(name); ok && !fx.(*eFileFP).IsArchived() {
+		return fmt.Errorf("文件%s未归档,拒绝删除", name)
+	}
 	if err := os.Remove(l.ArchPath(name)); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("删除冷存文件失败:%w", err)
 	}

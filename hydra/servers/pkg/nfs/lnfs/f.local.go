@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/micro-plat/hydra"
@@ -124,6 +125,10 @@ func (l *local) Close() error {
 		if l.fsWatcher != nil {
 			l.fsWatcher.Close()
 		}
+		//等待进行中的check完成，避免其FPWrite在关闭后重建.fp
+		for atomic.LoadInt32(&l.lockValue) != 0 {
+			time.Sleep(time.Millisecond)
+		}
 		l.FPS.Clear()
 	})
 	return nil
@@ -180,6 +185,19 @@ func (l *local) check() error {
 	lstMap := lst.GetMap()
 	for _, fp := range fps {
 		if _, ok := lstMap[fp.Path]; !ok && !fp.IsArchived() {
+			//归档条目保护：内存FPS最新状态优先（归档后、持久化前的窗口期）
+			if v, ok := l.FPS.Get(fp.Path); ok && v.(*eFileFP).IsArchived() {
+				continue
+			}
+			//冷存区存在物理文件：持久化失败/崩溃自愈，保留条目并重建为归档态
+			if _, err := os.Stat(l.ArchPath(fp.Path)); err == nil {
+				fp.Status = FileStatusArchived
+				if fp.AArchTime.IsZero() {
+					fp.AArchTime = time.Now()
+				}
+				l.FPS.Set(fp.Path, fp)
+				continue
+			}
 			delete(fps, fp.Path)
 			l.FPS.Remove(fp.Path)
 		}
