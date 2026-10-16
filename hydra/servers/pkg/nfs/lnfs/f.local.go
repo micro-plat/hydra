@@ -30,6 +30,7 @@ type local struct {
 	wlock      sync.RWMutex
 	lockValue  int32
 	done       bool
+	access     accessTracker
 }
 
 //newLocal 构建本地处理服务
@@ -48,6 +49,7 @@ func newLocal(path string, excludes []string, includes []string) *local {
 	l.fsWatcher, _ = fsnotify.NewWatcher()
 	l.fsWatcher.Add(path)
 	go l.loopWatch()
+	l.startAccessFlusher()
 	return l
 }
 func (l *local) loopWatch() {
@@ -138,6 +140,8 @@ func (l *local) Close() error {
 		for atomic.LoadInt32(&l.lockValue) != 0 {
 			time.Sleep(time.Millisecond)
 		}
+		//关闭前将脏访问时间落盘
+		l.flushFP()
 		l.FPS.Clear()
 	})
 	return nil
@@ -215,5 +219,10 @@ func (l *local) check() error {
 	//更新数据
 	l.dirs.Clear()
 	l.dirs.MSet(dirs.GetMap())
-	return l.FPWrite(l.FPS.Items())
+	if err := l.FPWrite(l.FPS.Items()); err != nil {
+		return err
+	}
+	//check已全量落盘，清掉脏标志避免flusher多余写一次
+	atomic.StoreInt32(&l.access.dirty, 0)
+	return nil
 }

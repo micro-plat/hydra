@@ -1,0 +1,52 @@
+package lnfs
+
+import (
+	"sync/atomic"
+	"time"
+
+	"github.com/micro-plat/hydra"
+)
+
+//accessTracker 访问时间跟踪：内存即时更新，去抖持久化
+type accessTracker struct {
+	dirty int32
+}
+
+//Touch 更新文件最近访问时间（内存），标记待落盘
+func (l *local) Touch(name string) {
+	if fx, ok := l.FPS.Get(name); ok {
+		fp := fx.(*eFileFP)
+		fp.ATime = time.Now()
+		l.markDirty()
+	}
+}
+
+func (l *local) markDirty() {
+	atomic.StoreInt32(&l.access.dirty, 1)
+}
+
+//flushFP 脏数据落盘（去抖协程与清扫协程共用）
+func (l *local) flushFP() error {
+	if atomic.CompareAndSwapInt32(&l.access.dirty, 1, 0) {
+		return l.FPWrite(l.FPS.Items())
+	}
+	return nil
+}
+
+//startAccessFlusher 每30秒落盘一次访问时间
+func (l *local) startAccessFlusher() {
+	go func() {
+		tk := time.Tick(30 * time.Second)
+		for range tk {
+			l.wlock.RLock()
+			done := l.done
+			l.wlock.RUnlock()
+			if done {
+				return
+			}
+			if err := l.flushFP(); err != nil {
+				hydra.G.Log().Debug("nfs.flushfp.err", err)
+			}
+		}
+	}()
+}
