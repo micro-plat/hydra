@@ -7,6 +7,7 @@ type FileInfo struct {
 	DPath   string `json:"dpath"`
 	Name    string `json:"name"`
 	Type    string `json:"type"`
+	Status  string `json:"status,omitempty"`
 	ModTime string `json:"time,omitempty"`
 	Size    int64  `json:"size"`
 }
@@ -46,3 +47,14 @@ func (s FileList) Swap(i, j int) {
 	s[i] = s[j]
 	s[j] = temp
 }
+
+//FileHistoryInfo 文件历史变更记录
+type FileHistoryInfo struct {
+	Seq     int    `json:"seq"`
+	Time    string `json:"time"`
+	User    string `json:"user"`
+	Summary string `json:"summary"`
+	Size    int64  `json:"size"`
+}
+
+type FileHistoryList []*FileHistoryInfo

@@ -42,6 +42,15 @@ const (
 	//SVSRenameDir 重命名文件目录
 	SVSRenameDir = "/nfs/create/:dir/:ndir"
 
+	//SVSReplace 替换文件（保留历史版本）
+	SVSReplace = "/nfs/replace"
+
+	//SVSHistoryList 文件历史变更记录
+	SVSHistoryList = "/nfs/history/list"
+
+	//SVSHistoryGet 下载指定历史版本
+	SVSHistoryGet = "/nfs/history/get"
+
 	//获取远程文件的指纹信息
 	RMT_FP_GET = "/_/nfs/fp/get"
 

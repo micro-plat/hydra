@@ -20,6 +20,9 @@ type Infs interface {
 	Rename(string, string) error
 	GetScaleImage(path string, width int, height int, quality int) (buff []byte, ctp string, err error)
 	GetPDF4Preview(path string) (buff []byte, ctp string, err error)
+	Replace(name string, buff []byte, summary string, user string) (string, error)
+	GetHistory(name string) (FileHistoryList, error)
+	GetHistoryFile(name string, seq int) ([]byte, string, error)
 	Registry(tp string)
 }
 
