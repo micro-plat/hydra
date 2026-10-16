@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io/ioutil"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -325,6 +326,21 @@ func (o *OBS) exclude(p string, excludes ...string) bool {
 func (o *OBS) fileExclude(p string) bool {
 	nexcludes := append(o.excludes, "__pdf_", "__thumbnail_")
 	return infs.Exclude(p, nexcludes, o.includes...)
+}
+
+//Replace 覆盖上传（云存储不保留历史版本）
+func (o *OBS) Replace(path string, buff []byte, summary string, user string) (string, error) {
+	return o.Save(path, buff)
+}
+
+//GetHistory 云存储不支持历史版本
+func (o *OBS) GetHistory(path string) (infs.FileHistoryList, error) {
+	return make(infs.FileHistoryList, 0), nil
+}
+
+//GetHistoryFile 云存储不支持历史版本
+func (o *OBS) GetHistoryFile(path string, seq int) ([]byte, string, error) {
+	return nil, "", errs.NewError(http.StatusNotImplemented, "OBS不支持历史版本下载")
 }
 
 var _ infs.Infs = &OBS{}
