@@ -12,6 +12,9 @@ import (
 // SaveFile 保存文件
 func (l *local) SaveFile(name string, buff []byte, hosts ...string) (f *eFileFP, err error) {
 
+	//FPS键统一为斜杠形式：getFileName的filepath.Join在Windows上产生反斜杠键
+	name = filepath.ToSlash(name)
+
 	//将文件写入本地
 	if err := l.FWrite(name, buff); err != nil {
 		return nil, fmt.Errorf("保存文件失败:%w", err)
@@ -84,6 +87,10 @@ func (l *local) FList(path string) (eFileEntityList, eDirEntityList, error) {
 		if strings.HasPrefix(npath, filepath.Join(l.path)) {
 			npath = npath[len(filepath.Join(l.path))+1:]
 		}
+		//FPS键统一为斜杠形式：剥离根前缀后的相对路径转换为斜杠
+		//（Windows上Join产生反斜杠键，与协议/集群侧斜杠键形成同文件双键）
+		//递归调用传入的是绝对OS路径不受影响；exclude基于path.Base匹配需斜杠输入
+		npath = filepath.ToSlash(npath)
 
 		if l.exclude(npath) {
 			continue

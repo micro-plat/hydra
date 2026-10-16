@@ -107,6 +107,9 @@ func (l *local) Merge(list EFileFPLists) (reports EFileFPLists, download EFileFP
 	reports = make(EFileFPLists, 10)
 	download = make(EFileFPLists, 10)
 	for _, fp := range list {
+		//键防御性归一：混版本集群中旧版Windows节点上报的反斜杠键转为斜杠再比对
+		//（远端消息反序列化产物，非共享pointee，无锁变更与下方fp.MergeHosts同约定）
+		fp.Path = filepath.ToSlash(fp.Path)
 		nlk, ok := l.FPS.Get(fp.Path)
 		if !ok {
 			download[fp.Path] = fp
@@ -176,6 +179,25 @@ func (l *local) check() error {
 	fps, err := l.FPRead()
 	if err != nil {
 		return err
+	}
+
+	//存量键迁移：旧版本在Windows上写入的反斜杠键统一为斜杠形式（一文件一键，版本管理前提）
+	//fps是FPRead新反序列化的值，尚未Set进FPS被其他协程共享，无需fpMu
+	//用ReplaceAll而非ToSlash：ToSlash在Linux上为恒等会使迁移失效，ReplaceAll两平台行为一致
+	for key, fp := range fps {
+		if !strings.Contains(key, `\`) {
+			continue
+		}
+		nkey := strings.ReplaceAll(key, `\`, "/")
+		if _, ok := fps[nkey]; ok {
+			//斜杠键已存在（双键并存期的冲突条目）：丢弃旧键条目，保留斜杠键条目
+			hydra.G.Log().Debug("nfs.fp.key.migrate.conflict", key, nkey)
+			delete(fps, key)
+			continue
+		}
+		fp.Path = nkey
+		fps[nkey] = fp
+		delete(fps, key)
 	}
 
 	//获取本地文件列表
