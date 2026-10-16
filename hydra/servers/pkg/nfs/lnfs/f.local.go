@@ -28,6 +28,7 @@ type local struct {
 	excludes    []string
 	includes    []string
 	wlock      sync.RWMutex
+	//fpMu保护FPWrite序列化与eFileFP字段变异互斥（所有pointee变更须持此锁）
 	fpMu       sync.Mutex
 	lockValue  int32
 	done       bool
@@ -111,7 +112,9 @@ func (l *local) Merge(list EFileFPLists) (reports EFileFPLists, download EFileFP
 		}
 		lk := nlk.(*eFileFP)
 		v0 := fp.MergeHosts(l.currentAddr)
+		l.fpMu.Lock()
 		v1 := lk.MergeHosts(fp.Hosts...)
+		l.fpMu.Unlock()
 		v2 := fp.MergeHosts(lk.Hosts...)
 		if v0 || v1 || v2 {
 			reports[fp.Path] = fp

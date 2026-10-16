@@ -16,7 +16,9 @@ type accessTracker struct {
 func (l *local) Touch(name string) {
 	if fx, ok := l.FPS.Get(name); ok {
 		fp := fx.(*eFileFP)
+		l.fpMu.Lock()
 		fp.ATime = time.Now()
+		l.fpMu.Unlock()
 		l.markDirty()
 	}
 }

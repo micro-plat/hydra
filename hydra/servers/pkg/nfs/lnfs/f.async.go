@@ -47,7 +47,10 @@ func (m *async) DoReport(f EFileFPLists) {
 		mv, ok := m.reportList.Get(k)
 		if ok {
 			nv := mv.(*eFileFP)
+			//reportList中的指针可能即FPS在册指针，变异须与FPWrite序列化互斥
+			m.local.fpMu.Lock()
 			nv.MergeHosts(v.Hosts...)
+			m.local.fpMu.Unlock()
 			m.reportList.Set(k, nv)
 			continue
 		}

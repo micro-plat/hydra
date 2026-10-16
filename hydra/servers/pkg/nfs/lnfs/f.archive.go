@@ -29,8 +29,10 @@ func (l *local) archiveTo(name string) error {
 	}
 	if fx, ok := l.FPS.Get(name); ok {
 		fp := fx.(*eFileFP)
+		l.fpMu.Lock()
 		fp.Status = FileStatusArchived
 		fp.AArchTime = time.Now()
+		l.fpMu.Unlock()
 	}
 	return nil
 }
@@ -58,9 +60,11 @@ func (l *local) restoreTo(name string) error {
 	}
 	if fx, ok := l.FPS.Get(name); ok {
 		fp := fx.(*eFileFP)
+		l.fpMu.Lock()
 		fp.Status = FileStatusActive
 		fp.AArchTime = time.Time{}
 		fp.ATime = time.Now()
+		l.fpMu.Unlock()
 	}
 	return nil
 }
