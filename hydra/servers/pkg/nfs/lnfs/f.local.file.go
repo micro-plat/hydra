@@ -99,7 +99,12 @@ func (l *local) FList(path string) (eFileEntityList, eDirEntityList, error) {
 			})
 
 			//递归处理目录
-			l.fsWatcher.Add(filepath.Join(path, entity.Name()))
+			//目录监控注册与Close互斥，done后跳过（fsnotify v1.4.9 Add-after-close会永久阻塞）
+			l.wlock.RLock()
+			if !l.done {
+				l.fsWatcher.Add(filepath.Join(path, entity.Name()))
+			}
+			l.wlock.RUnlock()
 			nlist, ndirs, err := l.FList(filepath.Join(path, entity.Name()))
 			if err != nil {
 				return nil, nil, err

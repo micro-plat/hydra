@@ -27,8 +27,9 @@ type local struct {
 	dirs        cmap.ConcurrentMap
 	excludes    []string
 	includes    []string
-	lockValue   int32
-	done        bool
+	wlock      sync.RWMutex
+	lockValue  int32
+	done       bool
 }
 
 //newLocal 构建本地处理服务
@@ -57,6 +58,12 @@ func (l *local) loopWatch() {
 		select {
 		case ev, ok := <-l.fsWatcher.Events:
 			if !ok {
+				return
+			}
+			l.wlock.RLock()
+			done := l.done
+			l.wlock.RUnlock()
+			if done {
 				return
 			}
 			if strings.HasPrefix(filepath.Base(ev.Name), ".") {
@@ -120,11 +127,13 @@ func (l *local) Open(name string) (fs.File, error) {
 
 //Close 将缓存数据写入本地文件
 func (l *local) Close() error {
-	l.done = true
 	l.once.Do(func() {
+		l.wlock.Lock()
+		l.done = true
 		if l.fsWatcher != nil {
 			l.fsWatcher.Close()
 		}
+		l.wlock.Unlock()
 		//等待进行中的check完成，避免其FPWrite在关闭后重建.fp
 		for atomic.LoadInt32(&l.lockValue) != 0 {
 			time.Sleep(time.Millisecond)
