@@ -30,6 +30,11 @@ func (e EFileFPLists) GetAlives(allAliveHosts []string) map[string]EFileFPLists 
 	return list
 }
 
+const (
+	FileStatusActive   = "active"   //工作区（零值视为active，兼容旧.fp）
+	FileStatusArchived = "archived" //冷存区
+)
+
 //eRomotingFileFP 远程文件清单
 type eFileFP struct {
 	Path string `json:"path,omitempty" valid:"required" `
@@ -43,6 +48,20 @@ type eFileFP struct {
 
 	//文件大小
 	Size int64 `json:"size,omitempty"`
+
+	//文件状态：""/active=工作区, archived=冷存区（文件淘汰用）
+	Status string `json:"status,omitempty"`
+
+	//最近访问时间（零值以ModTime兜底）
+	ATime time.Time `json:"atime,omitempty"`
+
+	//进入冷存区时间
+	AArchTime time.Time `json:"aarch,omitempty"`
+
+	//内容版本号：仅Replace递增，集群内容同步比较用
+	//（不能用ModTime比较：各节点拉取落盘的mtime=各自下载时刻，会无限互拉）
+	//零值=从未替换过的存量文件，零版本对零版本永不触发内容同步
+	Version int64 `json:"version,omitempty"`
 }
 
 //eFileEntity 文件实体
@@ -118,4 +137,17 @@ func (e *eFileFP) GetMAP() EFileFPLists {
 	return map[string]*eFileFP{
 		e.Path: e,
 	}
+}
+
+//GetATime 获取访问时间，零值时以ModTime兜底
+func (e *eFileFP) GetATime() time.Time {
+	if e.ATime.IsZero() {
+		return e.ModTime
+	}
+	return e.ATime
+}
+
+//IsArchived 是否已归档
+func (e *eFileFP) IsArchived() bool {
+	return e.Status == FileStatusArchived
 }
