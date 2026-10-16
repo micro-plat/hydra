@@ -188,6 +188,10 @@ func (l *local) check() error {
 		if !strings.Contains(key, `\`) {
 			continue
 		}
+		//运行中进程的FPS可能仍持有旧反斜杠键（迁移上线前已加载的存量条目）：
+		//一并移除，否则末尾FPWrite(l.FPS.Items())会把旧键重新写回.fp，迁移永不收敛
+		//（GetFP查不到斜杠键→ensureActive不触发，归档文件不可达）；斜杠键条目由下方对账循环统一Set进FPS
+		l.FPS.Remove(key)
 		nkey := strings.ReplaceAll(key, `\`, "/")
 		if _, ok := fps[nkey]; ok {
 			//斜杠键已存在（双键并存期的冲突条目）：丢弃旧键条目，保留斜杠键条目
@@ -246,6 +250,17 @@ func (l *local) check() error {
 			}
 			delete(fps, fp.Path)
 			l.FPS.Remove(fp.Path)
+			continue
+		}
+		//归档条目的常态（工作区无文件）：重启后FPS为空，归档条目须从.fp恢复；
+		//否则末尾FPWrite(l.FPS.Items())只写出FPS现有条目，会把归档元数据（Status/Version/ATime/Hosts）
+		//从.fp抹掉，归档文件对Query/Get/淘汰不可见，冷存物理文件悬空无引用
+		//内存已有同键且亦为归档态时以内存为准（归档后未持久化窗口，内存较.fp新）
+		if fp.IsArchived() && !inScan(lstMap, fp.Path) {
+			if v, ok := l.FPS.Get(fp.Path); ok && v.(*eFileFP).IsArchived() {
+				continue
+			}
+			l.FPS.Set(fp.Path, fp)
 			continue
 		}
 		//僵尸归档自愈：条目记归档但工作区已存在且冷存区物理消失（崩溃窗口/旧快照覆盖）→恢复为active
