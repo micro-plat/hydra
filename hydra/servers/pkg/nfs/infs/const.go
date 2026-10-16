@@ -71,7 +71,7 @@ var mimeTypes = map[string]string{
 	"7z":      "application/x-7z-compressed",
 	"906":     "application/x-906",
 	"907":     "drawing/907",
-	"IVF":     "video/x-ivf",
+	"ivf":     "video/x-ivf",
 	"a11":     "application/x-a11",
 	"aac":     "audio/x-aac",
 	"acp":     "audio/x-mei-aac",
