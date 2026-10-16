@@ -48,6 +48,10 @@ func TestMergeReportsWhenLocalNewer(t *testing.T) {
 	if _, ok := reports["a.txt"]; !ok {
 		t.Fatal("本地版本较新应触发report（让对方来拉取）")
 	}
+	//钉死report来自版本分支而非Hosts合并（旧路径放fp(v1)，新路径放lk(v3)，可判伪）
+	if reports["a.txt"].Version != 3 {
+		t.Fatalf("本地较新的report应携带本地指纹(v3)，实际v%d", reports["a.txt"].Version)
+	}
 }
 
 func TestMergeZeroVersionKeepsLegacyBehavior(t *testing.T) {

@@ -103,6 +103,7 @@ func (m *Module) CheckAndDownload(name string) error {
 	m.Local.fpMu.Lock()
 	fp.Version = ver
 	m.Local.fpMu.Unlock()
+	m.Local.markDirty() //版本回写后标记落盘：缩小崩溃后版本回退窗口
 
 	//上报给其它服务器
 	m.async.DoReport(fp.GetMAP())

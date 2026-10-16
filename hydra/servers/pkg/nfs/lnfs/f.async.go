@@ -152,6 +152,11 @@ func (m *async) loopDownload() {
 				}()
 				continue
 			}
+			//拉取期间本地可能已被并发Replace成更新版本（网络窗口可达秒级）——落盘前复核，
+			//避免远端旧内容覆盖本地新内容；此时本地自会经report周期传播，无需处理
+			if fx, ok := m.local.GetFP(f.Path); ok && fx.Version >= f.Version {
+				continue
+			}
 			fx, err := m.local.SaveFile(f.Path, buff, f.Hosts...)
 			if err != nil {
 				go func() {
@@ -165,6 +170,7 @@ func (m *async) loopDownload() {
 			m.local.fpMu.Lock()
 			fx.Version = f.Version
 			m.local.fpMu.Unlock()
+			m.local.markDirty() //版本回写后标记落盘：不等30s去抖/check()，缩小崩溃后版本回退窗口
 			m.DoReport(fx.GetMAP())
 		}
 	}
