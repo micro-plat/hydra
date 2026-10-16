@@ -87,6 +87,45 @@ func WithRenameDir(service string) Option {
 	}
 }
 
+//WithEvict 启用文件淘汰，参数：归档时长(h)、删除候选时长(h)、清扫间隔(秒)、磁盘高水位(%)、低水位(%)
+func WithEvict(archiveAfter int64, deleteAfter int64, interval int64, high int, low int) Option {
+	return func(a *NFS) {
+		a.EnableEvict = true
+		a.ArchiveAfter = archiveAfter
+		a.DeleteAfter = deleteAfter
+		a.EvictInterval = interval
+		a.DiskHighWatermark = high
+		a.DiskLowWatermark = low
+	}
+}
+
+//WithReplace 文件替换服务
+func WithReplace(service string) Option {
+	return func(a *NFS) {
+		a.AllowReplace = true
+		a.ReplaceService = service
+	}
+}
+
+//WithHistory 历史版本服务，参数：清单服务、版本下载服务
+func WithHistory(listService string, downloadService string) Option {
+	return func(a *NFS) {
+		a.AllowHistory = true
+		a.HistoryListService = listService
+		a.HistoryDownloadService = downloadService
+	}
+}
+
+//WithHistoryExts 需要保留历史的扩展名（不含点、小写）
+func WithHistoryExts(exts ...string) Option {
+	return func(a *NFS) { a.HistoryExts = exts }
+}
+
+//WithHistoryCount 历史版本保留数量
+func WithHistoryCount(count int) Option {
+	return func(a *NFS) { a.HistoryCount = count }
+}
+
 //WithHWOBS 使用华为OBS
 func WithHWOBS(ak string, sk string, bucket string, endpoint string) Option {
 	return func(a *NFS) {

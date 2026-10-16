@@ -48,6 +48,25 @@ type NFS struct {
 	RenameDirService string `json:"renameDirService,omitempty" toml:"renameDirService,omitempty"`
 	AllowRenameDir   bool   `json:"allowRenameDir,omitempty" toml:"allowRenameDir,omitempty"`
 
+	//文件淘汰
+	EnableEvict   bool  `json:"enableEvict,omitempty" toml:"enableEvict,omitempty"`
+	ArchiveAfter  int64 `json:"archiveAfter,omitempty" toml:"archiveAfter,omitempty"`   //小时
+	DeleteAfter   int64 `json:"deleteAfter,omitempty" toml:"deleteAfter,omitempty"`     //小时
+	EvictInterval int64 `json:"evictInterval,omitempty" toml:"evictInterval,omitempty"` //秒
+
+	DiskHighWatermark int `json:"diskHighWatermark,omitempty" toml:"diskHighWatermark,omitempty"` //%
+	DiskLowWatermark  int `json:"diskLowWatermark,omitempty" toml:"diskLowWatermark,omitempty"`   //%
+
+	//替换与历史版本
+	AllowReplace   bool   `json:"allowReplace,omitempty" toml:"allowReplace,omitempty"`
+	ReplaceService string `json:"replaceService,omitempty" toml:"replaceService,omitempty"`
+
+	AllowHistory           bool     `json:"allowHistory,omitempty" toml:"allowHistory,omitempty"`
+	HistoryListService     string   `json:"historyListService,omitempty" toml:"historyListService,omitempty"`
+	HistoryDownloadService string   `json:"historyDownloadService,omitempty" toml:"historyDownloadService,omitempty"`
+	HistoryExts            []string `json:"historyExts,omitempty" toml:"historyExts,omitempty" label:"历史版本扩展名"`
+	HistoryCount           int      `json:"historyCount,omitempty" toml:"historyCount,omitempty"`
+
 	Excludes []string `json:"excludes,omitempty"  label:"排除目录"`
 
 	Includes []string `json:"includes,omitempty"  label:"目录"`
