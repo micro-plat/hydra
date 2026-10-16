@@ -5,6 +5,7 @@ import (
 	"hash/crc64"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,6 +41,10 @@ func newModule(c *nfs.NFS, prefix string) (m *Module) {
 	}
 	m.async = newAsync(m.Local, m.remoting)
 	go m.watch()
+	//本地目录模式才启用淘汰清扫；http远程代理模式与OBS无本地文件，不启动
+	if c.EnableEvict && !strings.HasPrefix(c.Local, "http://") && !strings.HasPrefix(c.Local, "https://") {
+		m.startEvictSweeper()
+	}
 	return m
 }
 
