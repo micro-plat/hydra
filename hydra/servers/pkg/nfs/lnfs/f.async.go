@@ -90,7 +90,17 @@ func (m *async) loopReport() {
 				nlist[k] = v.(*eFileFP)
 			}
 			if len(nlist) > 0 {
-				m.remoting.Report(nlist)
+				//序列化前加锁深拷贝：reportList持有的是FPS在册活动指针，
+				//锁外types.ToJSON与Touch/MergeHosts等变异存在撕裂竞态，且污染会被对端合并持久化
+				m.local.fpMu.Lock()
+				snap := make(EFileFPLists, len(nlist))
+				for k, v := range nlist {
+					c := *v
+					c.Hosts = append([]string(nil), v.Hosts...)
+					snap[k] = &c
+				}
+				m.local.fpMu.Unlock()
+				m.remoting.Report(snap)
 			}
 		}
 	}

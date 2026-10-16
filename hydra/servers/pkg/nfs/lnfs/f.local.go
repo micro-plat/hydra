@@ -114,8 +114,8 @@ func (l *local) Merge(list EFileFPLists) (reports EFileFPLists, download EFileFP
 		v0 := fp.MergeHosts(l.currentAddr)
 		l.fpMu.Lock()
 		v1 := lk.MergeHosts(fp.Hosts...)
+		v2 := fp.MergeHosts(lk.Hosts...) //lk.Hosts读取须与lk变异同锁
 		l.fpMu.Unlock()
-		v2 := fp.MergeHosts(lk.Hosts...)
 		if v0 || v1 || v2 {
 			reports[fp.Path] = fp
 		}
