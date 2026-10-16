@@ -1,6 +1,7 @@
 package lnfs
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -54,6 +55,78 @@ func TestSweepOnceDeleteByWatermark(t *testing.T) {
 	}
 	if _, ok := m.Local.GetFP("new.txt"); !ok {
 		t.Fatal("未超T2 → 不应删除new.txt")
+	}
+}
+
+func TestSweepOnceLowWatermarkBreakKeepsNewerCandidates(t *testing.T) {
+	defer func() { diskUsageFn = defaultDiskUsage }()
+
+	m := newTestModule(t)
+	m.Local.Update("10.0.0.1:8080")
+	//三个候选均超T2，ATime互不相同（old1最旧）：删到低水位即止，不应清空全部候选
+	for i, name := range []string{"old1.txt", "old2.txt", "old3.txt"} {
+		m.Local.SaveFile(name, []byte("x"))
+		m.Local.Archive(name)
+		if fx, ok := m.Local.FPS.Get(name); ok {
+			fx.(*eFileFP).AArchTime = time.Now().AddDate(0, 0, -100)
+			fx.(*eFileFP).ATime = time.Now().Add(-time.Duration(3-i) * 100 * time.Hour)
+		}
+	}
+
+	//首次90≥高水位85开始淘汰；删除old1后复查60≤低水位70 → 中止
+	seq := []int{90, 60}
+	diskUsageFn = func(path string) (int, error) {
+		v := seq[0]
+		if len(seq) > 1 {
+			seq = seq[1:]
+		}
+		return v, nil
+	}
+	if err := m.sweepOnce(time.Now(), time.Hour, 24*time.Hour, 85, 70); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Local.GetFP("old1.txt"); ok {
+		t.Fatal("最旧候选应被删除")
+	}
+	for _, name := range []string{"old2.txt", "old3.txt"} {
+		if _, ok := m.Local.GetFP(name); !ok {
+			t.Fatalf("到达低水位后应停止删除，%s不应被删除", name)
+		}
+	}
+}
+
+func TestSweepOnceStopsDeletingOnUsageError(t *testing.T) {
+	defer func() { diskUsageFn = defaultDiskUsage }()
+
+	m := newTestModule(t)
+	m.Local.Update("10.0.0.1:8080")
+	//两个候选均超T2，c1更旧（先删）
+	for i, name := range []string{"c1.txt", "c2.txt"} {
+		m.Local.SaveFile(name, []byte("x"))
+		m.Local.Archive(name)
+		if fx, ok := m.Local.FPS.Get(name); ok {
+			fx.(*eFileFP).AArchTime = time.Now().AddDate(0, 0, -100)
+			fx.(*eFileFP).ATime = time.Now().Add(-time.Duration(2-i) * 100 * time.Hour)
+		}
+	}
+
+	//首次查询(90,nil)触发淘汰；删除c1后复查出错 → 本轮应保守中止，不能fail-open删光
+	calls := 0
+	diskUsageFn = func(path string) (int, error) {
+		calls++
+		if calls == 1 {
+			return 90, nil
+		}
+		return 0, errors.New("inject usage error")
+	}
+	if err := m.sweepOnce(time.Now(), time.Hour, 24*time.Hour, 85, 70); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Local.GetFP("c1.txt"); ok {
+		t.Fatal("最旧候选应已删除")
+	}
+	if _, ok := m.Local.GetFP("c2.txt"); !ok {
+		t.Fatal("中途查询失败应中止本轮淘汰，c2应保留")
 	}
 }
 

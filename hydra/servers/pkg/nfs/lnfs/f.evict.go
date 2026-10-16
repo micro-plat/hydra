@@ -33,7 +33,7 @@ func (m *Module) startEvictSweeper() {
 	go func() {
 		tk := time.Tick(interval)
 		for range tk {
-			if m.Done {
+			if m.isDone() {
 				return
 			}
 			archiveTTL, deleteTTL := m.evictTTLs()
@@ -76,21 +76,23 @@ func isTmpArtifact(p string) bool {
 //sweepOnce 执行一轮清扫：先归档，再按磁盘水位删除最久未访问的归档文件
 //归档/删除走核心操作（不逐个落盘），本轮结束时统一写一次.fp——避免首轮大量归档时每个文件全量重写
 func (m *Module) sweepOnce(now time.Time, archiveTTL time.Duration, deleteTTL time.Duration, high int, low int) error {
+	changed := false //本轮是否发生归档/删除，无变更则跳过末尾落盘
 
 	//1.归档：active且超过T1未访问（tmp/临时产物不参与淘汰）
 	//读取不持fpMu跨越核心操作（archiveTo内部取archMu→fpMu，外持fpMu会死锁），
-	//改为逐条值拷贝+持fpMu重读可变字段，得到一致性快照后再决策
+	//改为持fpMu整体值拷贝得到一致性快照后再决策
 	for _, item := range m.Local.FPS.Items() {
-		lfp := *item.(*eFileFP) //值拷贝（Path/Name/Size注册后不变，安全）
 		m.Local.fpMu.Lock()
-		lfp.ATime, lfp.AArchTime, lfp.Status, lfp.Version = item.(*eFileFP).ATime, item.(*eFileFP).AArchTime, item.(*eFileFP).Status, item.(*eFileFP).Version
+		lfp := *item.(*eFileFP) //整体值拷贝：Hosts头与time.Time多字字段均在锁内读取（Hosts背挂数组只被整体替换不被原地改写）
 		m.Local.fpMu.Unlock()
 		if isTmpArtifact(lfp.Path) {
 			continue
 		}
 		if shouldArchive(now, &lfp, archiveTTL) {
 			if err := m.Local.archiveTo(lfp.Path); err != nil {
-				hydra.G.Log().Debug("nfs.archive.err", lfp.Path, err)
+				hydra.G.Log().Warn("nfs.archive.err", lfp.Path, err)
+			} else {
+				changed = true
 			}
 		}
 	}
@@ -98,9 +100,8 @@ func (m *Module) sweepOnce(now time.Time, archiveTTL time.Duration, deleteTTL ti
 	//2.删除候选：archived且超过T2，按最后访问时间从旧到新（候选用快照拷贝，非活指针）
 	candidates := make([]*eFileFP, 0, 8)
 	for _, item := range m.Local.FPS.Items() {
-		lfp := *item.(*eFileFP)
 		m.Local.fpMu.Lock()
-		lfp.ATime, lfp.AArchTime, lfp.Status, lfp.Version = item.(*eFileFP).ATime, item.(*eFileFP).AArchTime, item.(*eFileFP).Status, item.(*eFileFP).Version
+		lfp := *item.(*eFileFP) //同上：锁内整体值拷贝
 		m.Local.fpMu.Unlock()
 		if shouldDelete(now, &lfp, deleteTTL) {
 			candidates = append(candidates, &lfp)
@@ -110,6 +111,10 @@ func (m *Module) sweepOnce(now time.Time, archiveTTL time.Duration, deleteTTL ti
 		sort.Slice(candidates, func(i, j int) bool {
 			return candidates[i].GetATime().Before(candidates[j].GetATime())
 		})
+
+		//集群语义（已知限制）：删除仅在本节点生效，不做tombstone广播；
+		//对端仍持有的文件会在后续集群查询中被重新拉回（churn周期≈T1+T2）。
+		//多节点部署下EnableEvict的语义 = 各节点独立按自身磁盘压力淘汰。
 
 		//3.磁盘无压力不删；有压力则删到低水位为止
 		used, err := diskUsageFn(m.c.Local)
@@ -124,14 +129,24 @@ func (m *Module) sweepOnce(now time.Time, archiveTTL time.Duration, deleteTTL ti
 					hydra.G.Log().Debug("nfs.evict.delete.err", fp.Path, err)
 					continue
 				}
+				changed = true
 				//TODO(task9): 文件已删，历史版本一并清理 m.history.Remove(fp.Path)
-				if used, err = diskUsageFn(m.c.Local); err == nil && used <= low {
+				used2, err := diskUsageFn(m.c.Local)
+				if err != nil {
+					//中途查询失败：保守起见停止本轮淘汰（已删的保持删除，剩余留下轮）
+					hydra.G.Log().Debug("nfs.evict.usage.err", err)
+					break
+				}
+				if used2 <= low {
 					break
 				}
 			}
 		}
 	}
 
-	//4.本轮所有FPS变更一次性落盘（FPWrite内部持fpMu）
+	//4.本轮无变更则跳过落盘（避免每tick全量marshal+重写.fp，fpMu在Get/Touch热路径上）
+	if !changed {
+		return nil
+	}
 	return m.Local.FPWrite(m.Local.FPS.Items())
 }

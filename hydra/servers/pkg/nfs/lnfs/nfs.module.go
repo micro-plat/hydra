@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -29,6 +30,8 @@ type Module struct {
 	checkChan chan struct{}
 	prefix    string
 	Done      bool
+	//done是Done的同步影子：Close裸写Done仅保留兼容，后台协程（清扫等）读done避免数据竞争
+	done atomic.Bool
 }
 
 func newModule(c *nfs.NFS, prefix string) (m *Module) {
@@ -252,6 +255,7 @@ func (c *Module) GetPDF4Preview(path string) (buff []byte, ctp string, err error
 //Close 关闭服务
 func (m *Module) Close() error {
 	m.Done = true
+	m.done.Store(true)
 	m.once.Do(func() {
 		close(m.checkChan)
 		m.Local.Close()
@@ -261,6 +265,11 @@ func (m *Module) Close() error {
 		}
 	})
 	return nil
+}
+
+//isDone 并发安全的退出标记（Close置位done，后台协程读取）
+func (m *Module) isDone() bool {
+	return m.done.Load()
 }
 
 func getCRC64(buff []byte) uint64 {
