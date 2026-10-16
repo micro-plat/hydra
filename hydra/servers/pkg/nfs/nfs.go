@@ -25,7 +25,7 @@ func newNFS(app app.IAPPConf, c *nfs.NFS) *cnfs {
 	return &cnfs{c: c,
 		app:      app,
 		infs:     currentModule,
-		services: make([]string, 0, 3)}
+		services: make([]string, 0, 8)}
 }
 func (c *cnfs) Start() error {
 	return c.infs.Start()

@@ -444,6 +444,6 @@ var mimeTypes = map[string]string{
 }
 
 func GetContentType(path string) string {
-	ftp := strings.Trim(filepath.Ext(path), ".")
+	ftp := strings.ToLower(strings.Trim(filepath.Ext(path), "."))
 	return mimeTypes[ftp]
 }

@@ -74,7 +74,7 @@ func isTmpArtifact(p string) bool {
 }
 
 //sweepOnce 执行一轮清扫：先归档，再按磁盘水位删除最久未访问的归档文件
-//归档/删除走核心操作（不逐个落盘），本轮结束时统一写一次.fp——避免首轮大量归档时每个文件全量重写
+//归档/删除走核心操作（不逐个落盘），仅本轮指纹有变更时才在末尾统一写一次.fp——避免首轮大量归档时逐文件全量重写；无变更则不落盘
 func (m *Module) sweepOnce(now time.Time, archiveTTL time.Duration, deleteTTL time.Duration, high int, low int) error {
 	changed := false //本轮是否发生归档/删除，无变更则跳过末尾落盘
 

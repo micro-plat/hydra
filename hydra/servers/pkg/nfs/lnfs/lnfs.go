@@ -28,7 +28,7 @@ type LNFS struct {
 func NewNFS(app app.IAPPConf, c *nfs.NFS) *LNFS {
 	p, _ := app.GetProcessorConf()
 	currentModule = newModule(c, p.ServicePrefix)
-	return &LNFS{c: c, app: app, closch: make(chan struct{}), Module: currentModule, services: make([]string, 0, 3)}
+	return &LNFS{c: c, app: app, closch: make(chan struct{}), Module: currentModule, services: make([]string, 0, 8)}
 }
 func (c *LNFS) Start() error {
 	if c.isStarted {

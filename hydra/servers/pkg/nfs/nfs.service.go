@@ -254,6 +254,7 @@ func (c *cnfs) GetHistoryFile(ctx context.IContext) interface{} {
 	buff, ctp, err := c.infs.GetHistoryFile(path, seq)
 	if err != nil {
 		//下层为plain error（框架归为400且debug模式可能带出服务端路径）——版本不存在语义上是404
+		ctx.Log().Warn("nfs.history.read.err", path, seq, err)
 		return errs.NewErrorf(http.StatusNotFound, "历史版本不存在:%s[%d]", path, seq)
 	}
 	ctx.Response().ContentType(ctp)
@@ -307,7 +308,7 @@ func (c *cnfs) uploadToHTTP(ctx context.IContext, name string, buff []byte, size
 	// 设置 Content-Type 为 multipart/form-data，包含 boundary
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 
-	// 发送请求（设置超时）
+	// 发送请求（不设置超时：Timeout为0，等待远程服务完成）
 	client := &http.Client{Timeout: 0}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -385,7 +386,7 @@ func (c *cnfs) replaceToHTTP(ctx context.IContext, name string, buff []byte, siz
 	// 设置 Content-Type 为 multipart/form-data，包含 boundary
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 
-	// 发送请求（设置超时）
+	// 发送请求（不设置超时：Timeout为0，等待远程服务完成）
 	client := &http.Client{Timeout: 0}
 	resp, err := client.Do(req)
 	if err != nil {
