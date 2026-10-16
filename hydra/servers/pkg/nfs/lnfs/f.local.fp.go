@@ -34,7 +34,10 @@ func (l *local) GetFPs() EFileFPLists {
 }
 
 // FPWrite 写入本地文件
+//串行化所有.fp写入：去抖flusher/check/Merge/SaveFile等并发调用时避免交错写坏JSON
 func (l *local) FPWrite(content interface{}) error {
+	l.fpMu.Lock()
+	defer l.fpMu.Unlock()
 	buff, err := json.Marshal(content)
 	if err != nil {
 		return err

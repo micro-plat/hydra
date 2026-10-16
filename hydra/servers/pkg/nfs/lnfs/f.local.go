@@ -28,6 +28,7 @@ type local struct {
 	excludes    []string
 	includes    []string
 	wlock      sync.RWMutex
+	fpMu       sync.Mutex
 	lockValue  int32
 	done       bool
 	access     accessTracker
@@ -141,8 +142,10 @@ func (l *local) Close() error {
 			time.Sleep(time.Millisecond)
 		}
 		//关闭前将脏访问时间落盘
-		l.flushFP()
-		l.FPS.Clear()
+		if err := l.flushFP(); err != nil {
+			hydra.G.Log().Debug("nfs.close.flushfp.err", err)
+		}
+		//不清空FPS：Close后迟到的flusher仍可能写.fp，清空会导致写出空元数据；对象已废弃无需主动清理
 	})
 	return nil
 }

@@ -28,7 +28,11 @@ func (l *local) markDirty() {
 //flushFP 脏数据落盘（去抖协程与清扫协程共用）
 func (l *local) flushFP() error {
 	if atomic.CompareAndSwapInt32(&l.access.dirty, 1, 0) {
-		return l.FPWrite(l.FPS.Items())
+		if err := l.FPWrite(l.FPS.Items()); err != nil {
+			//写失败恢复脏标志，下个tick重试（与markDirty并发是幂等的）
+			atomic.StoreInt32(&l.access.dirty, 1)
+			return err
+		}
 	}
 	return nil
 }
