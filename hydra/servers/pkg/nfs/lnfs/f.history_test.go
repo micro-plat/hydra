@@ -1,6 +1,10 @@
 package lnfs
 
 import (
+	"fmt"
+	"os"
+	"sort"
+	"sync"
 	"testing"
 )
 
@@ -44,9 +48,15 @@ func TestHistoryTrackByExt(t *testing.T) {
 
 func TestHistoryPrune(t *testing.T) {
 	h := newTestHistory(t, 2, []string{"txt"})
-	h.Add("a.txt", []byte("v1"), "u1", "s1")
-	h.Add("a.txt", []byte("v2"), "u2", "s2")
-	h.Add("a.txt", []byte("v3"), "u3", "s3") //超出max=2 → v1被裁剪
+	if err := h.Add("a.txt", []byte("v1"), "u1", "s1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Add("a.txt", []byte("v2"), "u2", "s2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Add("a.txt", []byte("v3"), "u3", "s3"); err != nil { //超出max=2 → v1被裁剪
+		t.Fatal(err)
+	}
 	list, _ := h.List("a.txt")
 	if len(list) != 2 || list[0].Seq != 2 || list[1].Seq != 3 {
 		t.Fatalf("应只保留v2,v3: %+v", list)
@@ -73,5 +83,71 @@ func TestHistoryListEmpty(t *testing.T) {
 	list, err := h.List("never.txt")
 	if err != nil || len(list) != 0 {
 		t.Fatalf("无历史应返回空列表: %v %v", list, err)
+	}
+}
+
+func TestHistoryRemove(t *testing.T) {
+	h := newTestHistory(t, 5, []string{"txt"})
+	for i := 1; i <= 3; i++ {
+		if err := h.Add("a.txt", []byte(fmt.Sprintf("v%d", i)), "u", "s"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	indexPath := h.indexPath("a.txt")
+	versionPaths := []string{h.versionPath("a.txt", 1), h.versionPath("a.txt", 2), h.versionPath("a.txt", 3)}
+	h.Remove("a.txt")
+	if list, err := h.List("a.txt"); err != nil || len(list) != 0 {
+		t.Fatalf("Remove后清单应为空: %v %v", list, err)
+	}
+	if _, err := os.Stat(indexPath); !os.IsNotExist(err) {
+		t.Fatalf("清单文件应已删除: %v", err)
+	}
+	for i, p := range versionPaths {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("版本文件v%d应已删除: %v", i+1, err)
+		}
+	}
+}
+
+func TestHistoryAddFailsOnCorruptIndex(t *testing.T) {
+	h := newTestHistory(t, 5, []string{"txt"})
+	if err := h.Add("a.txt", []byte("v1"), "u1", "s1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(h.indexPath("a.txt"), []byte("{broken"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Add("a.txt", []byte("v2"), "u2", "s2"); err == nil {
+		t.Fatal("清单损坏时Add应响亮失败，而非静默重置seq覆盖旧版本")
+	}
+}
+
+func TestHistoryConcurrentAdd(t *testing.T) {
+	h := newTestHistory(t, 100, []string{"txt"})
+	var wg sync.WaitGroup
+	for g := 0; g < 2; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := 0; i < 25; i++ {
+				if err := h.Add("a.txt", []byte(fmt.Sprintf("g%d-v%d", g, i)), "u", "s"); err != nil {
+					t.Errorf("并发Add失败: %v", err)
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+	list, err := h.List("a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 50 {
+		t.Fatalf("50次并发Add应全部留存，实际%d个", len(list))
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Seq < list[j].Seq })
+	for i, v := range list {
+		if v.Seq != i+1 {
+			t.Fatalf("seq应严格为1..50无重复，位置%d为seq%d", i+1, v.Seq)
+		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/micro-plat/hydra/hydra/servers/pkg/nfs/infs"
+	"sync"
 )
 
 const historyDir = ".history"
@@ -35,8 +36,9 @@ type eFileHistory struct {
 }
 
 //history 历史版本管理器（<root>/.history 扁平存储）
-//无内部锁：调用方串行化（Replace持归档锁链调用Add，清扫器Remove作用于快照拷贝）
+//内部互斥锁序列化磁盘读-改-写（Add/Remove/List整体持锁）；ReadVersion仅读版本文件无需持锁；调用方无需额外串行化
 type history struct {
+	mu   sync.Mutex
 	root string
 	max  int
 	exts map[string]struct{}
@@ -81,15 +83,20 @@ func (h *history) versionPath(name string, seq int) string {
 	return filepath.Join(h.root, fmt.Sprintf("%s.v%04d%s", h.key(name), seq, ext))
 }
 
-//readIndex 读取清单（不存在返回空记录）
-func (h *history) readIndex(name string) *eFileHistory {
+//readIndex 读取清单（不存在返回空记录；损坏向上返回错误）
+func (h *history) readIndex(name string) (*eFileHistory, error) {
 	his := &eFileHistory{Path: name, Versions: make([]*eFileVersion, 0)}
 	buff, err := os.ReadFile(h.indexPath(name))
-	if err != nil {
-		return his
+	if os.IsNotExist(err) {
+		return his, nil
 	}
-	json.Unmarshal(buff, his)
-	return his
+	if err != nil {
+		return nil, fmt.Errorf("读取%s失败:%w", h.indexPath(name), err)
+	}
+	if err := json.Unmarshal(buff, his); err != nil {
+		return nil, fmt.Errorf("解析历史清单失败(可能损坏):%w", err)
+	}
+	return his, nil
 }
 
 func (h *history) writeIndex(his *eFileHistory) error {
@@ -105,7 +112,12 @@ func (h *history) writeIndex(his *eFileHistory) error {
 
 //Add 将被覆盖的旧内容存为新版本并裁剪超限版本
 func (h *history) Add(name string, buff []byte, user string, summary string) error {
-	his := h.readIndex(name)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	his, err := h.readIndex(name)
+	if err != nil {
+		return fmt.Errorf("读取历史清单失败(可能损坏):%w", err)
+	}
 	seq := 1
 	if n := len(his.Versions); n > 0 {
 		seq = his.Versions[n-1].Seq + 1
@@ -132,7 +144,10 @@ func (h *history) Add(name string, buff []byte, user string, summary string) err
 
 //List 变更记录（按seq升序）
 func (h *history) List(name string) (infs.FileHistoryList, error) {
-	his := h.readIndex(name)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	//损坏清单对查询返回空，对写入响亮失败
+	his, _ := h.readIndex(name)
 	list := make(infs.FileHistoryList, 0, len(his.Versions))
 	for _, v := range his.Versions {
 		list = append(list, &infs.FileHistoryInfo{
@@ -158,9 +173,13 @@ func (h *history) ReadVersion(name string, seq int) ([]byte, string, error) {
 
 //Remove 文件被删除时清理其全部历史
 func (h *history) Remove(name string) {
-	his := h.readIndex(name)
-	for _, v := range his.Versions {
-		os.Remove(h.versionPath(name, v.Seq))
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	//清单损坏时版本文件清单不可信，跳过逐版本删除，尽力清理清单文件本身
+	if his, err := h.readIndex(name); err == nil {
+		for _, v := range his.Versions {
+			os.Remove(h.versionPath(name, v.Seq))
+		}
 	}
 	os.Remove(h.indexPath(name))
 }
