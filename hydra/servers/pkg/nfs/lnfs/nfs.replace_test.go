@@ -32,9 +32,9 @@ func TestReplaceCreatesHistory(t *testing.T) {
 	if string(buff) != "v2" {
 		t.Fatal("内容应被覆盖")
 	}
-	//历史v1=旧内容
+	//历史v1=旧内容（含变更人/摘要/时间——需求3：历史变更记录）
 	list, _ := m.GetHistory("docs/a.txt")
-	if len(list) != 1 || list[0].User != "zhangsan" || list[0].Summary != "修订第二章" {
+	if len(list) != 1 || list[0].User != "zhangsan" || list[0].Summary != "修订第二章" || list[0].Time == "" {
 		t.Fatalf("历史记录错误: %+v", list)
 	}
 	vb, _, err := m.GetHistoryFile("docs/a.txt", 1)
