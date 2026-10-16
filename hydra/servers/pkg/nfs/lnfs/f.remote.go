@@ -205,16 +205,28 @@ func (r *remoting) Query() (EFileFPLists, error) {
 
 func (r *remoting) getQHosts() []string {
 	if !r.isMaster {
-		return []string{r.masterHost}
+		return nonEmptyHosts(r.masterHost)
 	}
-	return r.hosts
+	return nonEmptyHosts(r.hosts...)
 }
 func (r *remoting) getRHosts() []string {
 	if !r.isMaster {
-		return []string{r.masterHost}
+		return nonEmptyHosts(r.masterHost)
 	}
-	mhost := r.hosts
-	return append(mhost, r.currentAddr)
+	return nonEmptyHosts(append(r.hosts, r.currentAddr)...)
+}
+
+//nonEmptyHosts 过滤空串host：remoting未配置（如测试环境/未加入集群）时masterHost为空串，
+//向空host构造请求无意义，且在无HTTP组件环境会触发GetRegularClient panic；
+//过滤后为空则返回空列表，调用方（Report的GetAlives/Query的遍历）自然短路
+func nonEmptyHosts(hosts ...string) []string {
+	nhost := make([]string, 0, len(hosts))
+	for _, h := range hosts {
+		if h != "" {
+			nhost = append(nhost, h)
+		}
+	}
+	return nhost
 }
 
 func fexclude(ex string, hosts ...string) []string {

@@ -27,7 +27,9 @@ func (l *local) getFileList(path string, q string, all bool) infs.FileList {
 	fps := l.GetFPs()
 	for k, v := range fps {
 
-		if all || !all && k == filepath.Join(path, v.Name) {
+		//FPS键统一为斜杠形式，path+name拼接结果须ToSlash后才可比对
+		//（Windows上Join产出反斜杠，不转换则目录过滤模式下永不匹配、列表恒为空）
+		if all || !all && k == filepath.ToSlash(filepath.Join(path, v.Name)) {
 
 			if !strings.Contains(v.Name, q) {
 				continue
@@ -40,6 +42,7 @@ func (l *local) getFileList(path string, q string, all bool) infs.FileList {
 				Size:    v.Size,
 				DPath:   infs.UnMultiPath(k),
 				Name:    v.Name,
+				Status:  v.Status,
 			})
 		}
 	}
