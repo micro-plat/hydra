@@ -147,7 +147,10 @@ func (h *history) List(name string) (infs.FileHistoryList, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	//损坏清单对查询返回空，对写入响亮失败
-	his, _ := h.readIndex(name)
+	his, err := h.readIndex(name)
+	if err != nil || his == nil {
+		return make(infs.FileHistoryList, 0), nil
+	}
 	list := make(infs.FileHistoryList, 0, len(his.Versions))
 	for _, v := range his.Versions {
 		list = append(list, &infs.FileHistoryInfo{

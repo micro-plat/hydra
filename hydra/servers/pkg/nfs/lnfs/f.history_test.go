@@ -151,3 +151,21 @@ func TestHistoryConcurrentAdd(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoryListOnCorruptIndexReturnsEmpty(t *testing.T) {
+	h := newTestHistory(t, 3, []string{"txt"})
+	if err := h.Add("a.txt", []byte("v1"), "u1", "s1"); err != nil {
+		t.Fatal(err)
+	}
+	//模拟磁盘满半写：清单损坏后查询不得panic，返回空列表
+	if err := os.WriteFile(h.indexPath("a.txt"), []byte("{broken"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	list, err := h.List("a.txt")
+	if err != nil {
+		t.Fatalf("查询路径应吞掉损坏错误返回空: %v", err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("损坏清单查询应返回空列表: %+v", list)
+	}
+}
