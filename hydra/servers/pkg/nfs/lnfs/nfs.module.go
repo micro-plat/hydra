@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/micro-plat/hydra"
 	"github.com/micro-plat/hydra/conf/server/nfs"
 	"github.com/micro-plat/hydra/hydra/servers/pkg/nfs/infs"
 	"github.com/micro-plat/hydra/hydra/servers/pkg/nfs/internal"
@@ -59,6 +60,11 @@ func (m *Module) Update(hosts []string, masterHost string, currentAddr string, i
 //5. 通知master我也有这个文件了,如果是master则告诉所有人我也有此文件了
 func (m *Module) CheckAndDownload(name string) error {
 
+	//归档文件视为本地已有（避免触发集群重拉），由调用方ensureActive恢复
+	if fx, ok := m.Local.FPS.Get(name); ok && fx.(*eFileFP).IsArchived() {
+		return nil
+	}
+
 	//从本地获取
 	if m.Local.Has(name) {
 		return nil
@@ -86,13 +92,35 @@ func (m *Module) CheckAndDownload(name string) error {
 	m.async.DoReport(fp.GetMAP())
 	return nil
 }
+//ensureActive 命中归档文件时先恢复到工作区（访问即激活）
+func (m *Module) ensureActive(name string) error {
+	if fx, ok := m.Local.FPS.Get(name); ok {
+		if fx.(*eFileFP).IsArchived() {
+			if err := m.Local.Restore(name); err != nil {
+				//恢复失败（如Windows下文件被占用）：留给下次访问重试
+				hydra.G.Log().Debug("nfs.restore.err", name, err)
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (m *Module) Get(name string) ([]byte, string, error) {
 	if err := m.CheckAndDownload(name); err != nil {
 		return nil, "", err
 	}
+	//命中归档文件时先恢复到工作区（访问即激活）
+	if err := m.ensureActive(name); err != nil {
+		return nil, "", err
+	}
 	ctp := infs.GetContentType(name)
 	buff, err := internal.ReadFile(filepath.Join(m.c.Local, name))
-	return buff, ctp, err
+	if err != nil {
+		return nil, "", err
+	}
+	m.Local.Touch(name)
+	return buff, ctp, nil
 }
 
 //HasFile 本地是否存在文件
@@ -187,16 +215,32 @@ func (c *Module) Rename(oname string, nname string) error {
 }
 func (c *Module) GetScaleImage(path string, width int, height int, quality int) (buff []byte, ctp string, err error) {
 
+	//命中归档文件时先恢复到工作区（访问即激活）
+	if err = c.ensureActive(path); err != nil {
+		return nil, "", err
+	}
 	ctp = infs.GetContentType(path)
 	buff, err = internal.ScaleImageByPath(c.c.Local, path, width, height, quality)
 	if err == nil {
+		c.Local.Touch(path)
 		return buff, ctp, err
 	}
 	buff, err = internal.ReadFile(filepath.Join(c.c.Local, path))
+	if err == nil {
+		//缩略图失败回源读取原始文件，同样视为一次访问
+		c.Local.Touch(path)
+	}
 	return buff, ctp, err
 }
 func (c *Module) GetPDF4Preview(path string) (buff []byte, ctp string, err error) {
+	//命中归档文件时先恢复到工作区（访问即激活）
+	if err = c.ensureActive(path); err != nil {
+		return nil, "", err
+	}
 	buff, ctp, _, err = internal.Conver2PDF(c.c.Local, filepath.Join(c.c.Local, path))
+	if err == nil {
+		c.Local.Touch(path)
+	}
 	return buff, ctp, err
 }
 

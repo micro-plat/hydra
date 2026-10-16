@@ -41,6 +41,13 @@ func (c *LNFS) GetFile(ctx context.IContext) interface{} {
 	if err != nil {
 		return err
 	}
+
+	//命中归档文件时先恢复到工作区，并更新访问时间（对端拉取视为一次访问）
+	if err := c.Module.ensureActive(path); err != nil {
+		return err
+	}
+	c.Module.Local.Touch(path)
+
 	ctx.Response().File(path, http.FS(c.Module.Local))
 	return nil
 }
