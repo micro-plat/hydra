@@ -260,6 +260,11 @@ func (l *local) check() error {
 			if v, ok := l.FPS.Get(fp.Path); ok && v.(*eFileFP).IsArchived() {
 				continue
 			}
+			//并发删除竞态：check开头的FPRead快照后，DeleteArchived/sweep可能已删除条目与冷存物理文件，
+			//物理文件不存在时不得复活僵尸条目（跳过，由末尾FPWrite自然清理出.fp）
+			if _, err := os.Stat(l.ArchPath(fp.Path)); err != nil {
+				continue
+			}
 			l.FPS.Set(fp.Path, fp)
 			continue
 		}

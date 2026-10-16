@@ -119,6 +119,49 @@ func TestCheckMigratesArchivedBackslashKeys(t *testing.T) {
 	}
 }
 
+//TestCheckDoesNotReviveArchivedWithoutPhysicalFile 并发删除竞态：
+//check()开头的FPRead快照后，DeleteArchived/sweep已删除冷存物理文件（.fp尚未被删除侧覆盖），
+//重启后check不得把这类无物理文件的归档条目复活进FPS
+func TestCheckDoesNotReviveArchivedWithoutPhysicalFile(t *testing.T) {
+	dir := t.TempDir()
+	l1 := newRestartLocal(t, dir)
+	l1.Update("10.0.0.1:8080")
+	if _, err := l1.SaveFile("docs/a.txt", []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	if err := l1.Archive("docs/a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l1.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	//构造竞态终态：冷存物理文件已删除而.fp仍保留归档条目
+	if err := os.Remove(l1.ArchPath("docs/a.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	//重启：新实例FPS为空，.fp带归档条目但物理文件已不存在
+	l2 := newRestartLocal(t, dir)
+	if _, ok := l2.GetFP("docs/a.txt"); ok {
+		t.Fatal("重启后FPS应为空")
+	}
+	if err := l2.check(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := l2.GetFP("docs/a.txt"); ok {
+		t.Fatal("冷存物理文件不存在时check不得复活归档条目")
+	}
+	//落盘内容亦应被末尾FPWrite自然清理，不残留僵尸归档条目
+	persist, err := l2.FPRead()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := persist["docs/a.txt"]; ok {
+		t.Fatalf("持久化内容不应包含无物理文件的归档条目: %+v", persist)
+	}
+}
+
 //TestCheckKeepsInMemoryArchivedOverPersisted 归档后未持久化窗口：内存归档条目优先于.fp旧值
 func TestCheckKeepsInMemoryArchivedOverPersisted(t *testing.T) {
 	l := newKeyTestLocal(t)
