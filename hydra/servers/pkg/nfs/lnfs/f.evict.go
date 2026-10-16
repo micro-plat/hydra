@@ -130,7 +130,8 @@ func (m *Module) sweepOnce(now time.Time, archiveTTL time.Duration, deleteTTL ti
 					continue
 				}
 				changed = true
-				//TODO(task9): 文件已删，历史版本一并清理 m.history.Remove(fp.Path)
+				//文件已删，历史版本一并清理（尽力而为：失败不影响淘汰）
+				m.history.Remove(fp.Path)
 				used2, err := diskUsageFn(m.c.Local)
 				if err != nil {
 					//中途查询失败：保守起见停止本轮淘汰（已删的保持删除，剩余留下轮）

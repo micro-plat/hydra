@@ -25,6 +25,7 @@ type Module struct {
 	Local     *local
 	remoting  *remoting
 	async     *async
+	history   *history
 	once      sync.Once
 	fsWatcher *fsnotify.Watcher
 	checkChan chan struct{}
@@ -43,6 +44,7 @@ func newModule(c *nfs.NFS, prefix string) (m *Module) {
 		checkChan: make(chan struct{}, 1),
 	}
 	m.async = newAsync(m.Local, m.remoting)
+	m.history = newHistory(c.Local, c.HistoryCount, c.HistoryExts)
 	go m.watch()
 	//本地目录模式才启用淘汰清扫；http远程代理模式与OBS无本地文件，不启动
 	if c.EnableEvict && !strings.HasPrefix(c.Local, "http://") && !strings.HasPrefix(c.Local, "https://") {
