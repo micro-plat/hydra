@@ -253,7 +253,8 @@ func (c *cnfs) GetHistoryFile(ctx context.IContext) interface{} {
 	}
 	buff, ctp, err := c.infs.GetHistoryFile(path, seq)
 	if err != nil {
-		return err
+		//下层为plain error（框架归为400且debug模式可能带出服务端路径）——版本不存在语义上是404
+		return errs.NewErrorf(http.StatusNotFound, "历史版本不存在:%s[%d]", path, seq)
 	}
 	ctx.Response().ContentType(ctp)
 	ctx.Response().GetHTTPReponse().Write(buff)
@@ -364,7 +365,9 @@ func (c *cnfs) replaceToHTTP(ctx context.IContext, name string, buff []byte, siz
 		"userName": ctx.User().GetUserName(),
 	} {
 		if v != "" {
-			writer.WriteField(k, v)
+			if err := writer.WriteField(k, v); err != nil {
+				return errs.NewErrorf(http.StatusInternalServerError, "写入表单字段失败: %v", err)
+			}
 		}
 	}
 
