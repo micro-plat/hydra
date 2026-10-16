@@ -52,10 +52,15 @@ func (m *Module) Replace(name string, buff []byte, summary string, user string) 
 	if err := m.Local.FWrite(name, buff); err != nil {
 		return "", err
 	}
-	fp, _ := m.Local.GetFP(name)
 	//活指针字段变异须持fpMu（与归档/恢复/Touch/check的点内变异互斥）；
+	//GetFP入锁并检查ok：check()并发重建FPS条目时指针可能中途消失（孤儿指针→nil解引用）；
 	//FPWrite自身持fpMu（不可重入），须先释放再落盘
 	m.Local.fpMu.Lock()
+	fp, ok := m.Local.GetFP(name)
+	if !ok {
+		m.Local.fpMu.Unlock()
+		return "", errs.NewErrorf(http.StatusNotFound, "文件指纹丢失:%s", name)
+	}
 	fp.Size = int64(len(buff))
 	fp.ModTime = time.Now()
 	fp.ATime = fp.ModTime
