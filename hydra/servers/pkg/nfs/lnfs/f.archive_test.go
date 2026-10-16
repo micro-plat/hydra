@@ -148,3 +148,35 @@ func TestRestoreMissingFile(t *testing.T) {
 		t.Fatal("冷存区不存在的文件恢复应报错")
 	}
 }
+
+func TestCheckHealsZombieArchivedEntry(t *testing.T) {
+	l := newTestLocal(t)
+	l.Update("10.0.0.1:8080")
+	if _, err := l.SaveFile("a/b.txt", []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Archive("a/b.txt"); err != nil {
+		t.Fatal(err)
+	}
+	//模拟崩溃窗口：文件已移回工作区但归档状态未持久化（FPS/.fp仍记archived、冷存区物理消失）
+	if err := os.Rename(l.ArchPath("a/b.txt"), filepath.Join(l.path, "a/b.txt")); err != nil {
+		t.Fatal(err)
+	}
+	//显式check与watcher触发的异步check任一完成自愈即可，轮询至稳定
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if err := l.check(); err != nil {
+			t.Fatal(err)
+		}
+		if fp, ok := l.GetFP("a/b.txt"); ok && !fp.IsArchived() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("僵尸归档未被check自愈为active")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := l.FRead("a/b.txt"); err != nil {
+		t.Fatalf("自愈后应可正常读取: %v", err)
+	}
+}

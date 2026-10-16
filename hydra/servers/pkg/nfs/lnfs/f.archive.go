@@ -16,6 +16,8 @@ func (l *local) ArchPath(name string) string {
 
 //archiveTo 核心归档：移动文件并更新FPS状态（不落盘.fp，由调用方统一持久化）
 func (l *local) archiveTo(name string) error {
+	l.archMu.Lock()
+	defer l.archMu.Unlock()
 	src := filepath.Join(l.path, name)
 	dst := l.ArchPath(name)
 	if _, err := os.Stat(src); err != nil {
@@ -47,6 +49,8 @@ func (l *local) Archive(name string) error {
 
 //restoreTo 核心恢复：移回工作区并更新FPS状态（不落盘.fp）
 func (l *local) restoreTo(name string) error {
+	l.archMu.Lock()
+	defer l.archMu.Unlock()
 	dst := filepath.Join(l.path, name)
 	src := l.ArchPath(name)
 	if _, err := os.Stat(src); err != nil {
@@ -79,6 +83,8 @@ func (l *local) Restore(name string) error {
 
 //deleteArchivedTo 核心删除：删除冷存文件并移除FPS条目（不落盘.fp）
 func (l *local) deleteArchivedTo(name string) error {
+	l.archMu.Lock()
+	defer l.archMu.Unlock()
 	if fx, ok := l.FPS.Get(name); ok && !fx.(*eFileFP).IsArchived() {
 		return fmt.Errorf("文件%s未归档,拒绝删除", name)
 	}

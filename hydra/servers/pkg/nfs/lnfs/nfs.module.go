@@ -98,7 +98,7 @@ func (m *Module) ensureActive(name string) error {
 		if fx.(*eFileFP).IsArchived() {
 			if err := m.Local.Restore(name); err != nil {
 				//恢复失败（如Windows下文件被占用）：留给下次访问重试
-				hydra.G.Log().Debug("nfs.restore.err", name, err)
+				hydra.G.Log().Warn("nfs.restore.err", name, err)
 				return err
 			}
 		}

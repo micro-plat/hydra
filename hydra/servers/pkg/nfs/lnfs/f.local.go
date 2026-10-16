@@ -29,8 +29,10 @@ type local struct {
 	includes    []string
 	wlock      sync.RWMutex
 	//fpMu保护FPWrite序列化与eFileFP字段变异互斥（所有pointee变更须持此锁）
-	fpMu       sync.Mutex
-	lockValue  int32
+	fpMu sync.Mutex
+	//archMu串行化归档/恢复/删除的检查与执行，防互斥操作交错删除活动条目
+	archMu    sync.Mutex
+	lockValue int32
 	done       bool
 	access     accessTracker
 }
@@ -192,8 +194,11 @@ func (l *local) check() error {
 		}
 		if iv, ok := l.FPS.Get(entity.Path); ok {
 			v := iv.(*eFileFP)
+			//活指针字段拷贝须持fpMu，与归档/恢复/Touch的点内变异互斥
+			l.fpMu.Lock()
 			fp.ATime, fp.AArchTime, fp.Status, fp.Version = v.ATime, v.AArchTime, v.Status, v.Version
 			fp.MergeHosts(v.Hosts...)
+			l.fpMu.Unlock()
 		} else if v, ok := fps[entity.Path]; ok {
 			fp.ATime, fp.AArchTime, fp.Status, fp.Version = v.ATime, v.AArchTime, v.Status, v.Version
 			fp.MergeHosts(v.Hosts...)
@@ -203,7 +208,7 @@ func (l *local) check() error {
 
 	lstMap := lst.GetMap()
 	for _, fp := range fps {
-		if _, ok := lstMap[fp.Path]; !ok && !fp.IsArchived() {
+		if !inScan(lstMap, fp.Path) && !fp.IsArchived() {
 			//归档条目保护：内存FPS最新状态优先（归档后、持久化前的窗口期）
 			if v, ok := l.FPS.Get(fp.Path); ok && v.(*eFileFP).IsArchived() {
 				continue
@@ -219,6 +224,19 @@ func (l *local) check() error {
 			}
 			delete(fps, fp.Path)
 			l.FPS.Remove(fp.Path)
+			continue
+		}
+		//僵尸归档自愈：条目记归档但工作区已存在且冷存区物理消失（崩溃窗口/旧快照覆盖）→恢复为active
+		if fp.IsArchived() && inScan(lstMap, fp.Path) {
+			if _, err := os.Stat(l.ArchPath(fp.Path)); err != nil {
+				if iv, ok := l.FPS.Get(fp.Path); ok {
+					v := iv.(*eFileFP)
+					l.fpMu.Lock()
+					v.Status = FileStatusActive
+					v.AArchTime = time.Time{}
+					l.fpMu.Unlock()
+				}
+			}
 		}
 	}
 
@@ -231,4 +249,13 @@ func (l *local) check() error {
 	//check已全量落盘，清掉脏标志避免flusher多余写一次
 	atomic.StoreInt32(&l.access.dirty, 0)
 	return nil
+}
+
+//inScan 判断.fp条目路径是否命中磁盘扫描清单（.fp键为斜杠，扫描键为OS分隔符，两种形态都查）
+func inScan(lstMap map[string]*eFileEntity, p string) bool {
+	if _, ok := lstMap[p]; ok {
+		return true
+	}
+	_, ok := lstMap[filepath.FromSlash(p)]
+	return ok
 }
