@@ -8,6 +8,7 @@ import (
 	"github.com/micro-plat/hydra/conf"
 	"github.com/micro-plat/hydra/conf/app"
 	"github.com/micro-plat/hydra/conf/server/nfs"
+	"github.com/micro-plat/hydra/hydra/servers/pkg/nfs/infs"
 )
 
 //currentModule 当前Module
@@ -92,4 +93,19 @@ func (r *LNFS) Close() error {
 		r.Module.Close()
 	})
 	return nil
+}
+
+//Replace 替换文件（保留历史版本）
+func (c *LNFS) Replace(name string, buff []byte, summary string, user string) (string, error) {
+	return c.Module.Replace(name, buff, summary, user)
+}
+
+//GetHistory 获取历史变更记录
+func (c *LNFS) GetHistory(name string) (infs.FileHistoryList, error) {
+	return c.Module.GetHistory(name)
+}
+
+//GetHistoryFile 下载历史版本
+func (c *LNFS) GetHistoryFile(name string, seq int) ([]byte, string, error) {
+	return c.Module.GetHistoryFile(name, seq)
 }
