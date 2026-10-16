@@ -116,6 +116,21 @@ func (l *local) Merge(list EFileFPLists) (reports EFileFPLists, download EFileFP
 			continue
 		}
 		lk := nlk.(*eFileFP)
+		//内容版本比较：远端版本较新则拉取内容；本地较新则上报让对方来拉取
+		//（Version仅Replace递增；双方为0=存量文件→不比较内容，走原有Hosts合并，生产行为不变）
+		//lk.Version持fpMu快照读取：Replace在fpMu内递增，对齐"lk.Hosts读取须与lk变异同锁"的
+		//既有约定；不加锁虽在64位平台对齐读写不撕裂，但读到旧值会在本地较新分支漏报（至多延迟一个同步周期，自愈）
+		l.fpMu.Lock()
+		lkVer := lk.Version
+		l.fpMu.Unlock()
+		if fp.Version > lkVer {
+			download[fp.Path] = fp
+			continue
+		}
+		if lkVer > fp.Version {
+			reports[lk.Path] = lk
+			continue
+		}
 		v0 := fp.MergeHosts(l.currentAddr)
 		l.fpMu.Lock()
 		v1 := lk.MergeHosts(fp.Hosts...)

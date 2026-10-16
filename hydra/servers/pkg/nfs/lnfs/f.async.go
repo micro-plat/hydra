@@ -139,7 +139,8 @@ func (m *async) loopDownload() {
 			if !ok {
 				return
 			}
-			if m.local.Has(f.Path) {
+			//本地已有且版本不低于远端才跳过（本地为旧版本时需拉取覆盖；双方0版本=存量文件，与原Has行为等价）
+			if fx, ok := m.local.GetFP(f.Path); ok && fx.Version >= f.Version {
 				continue
 			}
 			//从远程拉取文件
@@ -159,6 +160,11 @@ func (m *async) loopDownload() {
 				}()
 				continue
 			}
+			//保留远端版本号（SaveFile重建指纹会清零，否则下轮Merge又判定远端更新重复下载）；
+			//fx即FPS在册活指针，变异持fpMu与FPWrite序列化/Touch互斥
+			m.local.fpMu.Lock()
+			fx.Version = f.Version
+			m.local.fpMu.Unlock()
 			m.DoReport(fx.GetMAP())
 		}
 	}

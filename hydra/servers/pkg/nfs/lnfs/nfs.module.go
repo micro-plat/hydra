@@ -93,10 +93,16 @@ func (m *Module) CheckAndDownload(name string) error {
 	}
 
 	//保存到本地
+	ver := fp.Version
 	fp, err = m.Local.SaveFile(name, buff, fp.Hosts...)
 	if err != nil {
 		return err
 	}
+	//保留远端版本号（SaveFile重建指纹会清零，否则集群Version同步失效）；
+	//fp已是SaveFile重建后的FPS在册活指针，变异持fpMu与FPWrite序列化互斥
+	m.Local.fpMu.Lock()
+	fp.Version = ver
+	m.Local.fpMu.Unlock()
 
 	//上报给其它服务器
 	m.async.DoReport(fp.GetMAP())
