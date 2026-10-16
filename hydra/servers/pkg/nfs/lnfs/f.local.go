@@ -166,7 +166,12 @@ func (l *local) check() error {
 			ModTime: entity.ModTime,
 			Hosts:   []string{l.currentAddr},
 		}
-		if v, ok := fps[entity.Path]; ok {
+		if iv, ok := l.FPS.Get(entity.Path); ok {
+			v := iv.(*eFileFP)
+			fp.ATime, fp.AArchTime, fp.Status, fp.Version = v.ATime, v.AArchTime, v.Status, v.Version
+			fp.MergeHosts(v.Hosts...)
+		} else if v, ok := fps[entity.Path]; ok {
+			fp.ATime, fp.AArchTime, fp.Status, fp.Version = v.ATime, v.AArchTime, v.Status, v.Version
 			fp.MergeHosts(v.Hosts...)
 		}
 		l.FPS.Set(entity.Path, fp)
@@ -174,7 +179,7 @@ func (l *local) check() error {
 
 	lstMap := lst.GetMap()
 	for _, fp := range fps {
-		if _, ok := lstMap[fp.Path]; !ok {
+		if _, ok := lstMap[fp.Path]; !ok && !fp.IsArchived() {
 			delete(fps, fp.Path)
 			l.FPS.Remove(fp.Path)
 		}
