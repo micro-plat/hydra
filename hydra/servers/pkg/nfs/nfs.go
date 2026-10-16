@@ -144,6 +144,20 @@ func registry(tp string, cnfs *cnfs, cnf *nfs.NFS) {
 			services.Def.API(s, cnfs.RenameDir)
 			cnfs.services = append(cnfs.services, s)
 		}
+
+		if cnf.AllowReplace {
+			s := types.GetString(cnf.ReplaceService, infs.SVSReplace)
+			services.Def.API(s, cnfs.Replace)
+			cnfs.services = append(cnfs.services, s)
+		}
+		if cnf.AllowHistory {
+			s := types.GetString(cnf.HistoryListService, infs.SVSHistoryList)
+			services.Def.API(s, cnfs.GetHistory)
+			cnfs.services = append(cnfs.services, s)
+			s2 := types.GetString(cnf.HistoryDownloadService, infs.SVSHistoryGet)
+			services.Def.API(s2, cnfs.GetHistoryFile)
+			cnfs.services = append(cnfs.services, s2)
+		}
 	}
 
 	if tp == global.Web {
@@ -194,6 +208,20 @@ func registry(tp string, cnfs *cnfs, cnf *nfs.NFS) {
 			s := types.GetString(cnf.RenameDirService, infs.SVSRenameDir)
 			services.Def.Web(s, cnfs.RenameDir)
 			cnfs.services = append(cnfs.services, s)
+		}
+
+		if cnf.AllowReplace {
+			s := types.GetString(cnf.ReplaceService, infs.SVSReplace)
+			services.Def.Web(s, cnfs.Replace)
+			cnfs.services = append(cnfs.services, s)
+		}
+		if cnf.AllowHistory {
+			s := types.GetString(cnf.HistoryListService, infs.SVSHistoryList)
+			services.Def.Web(s, cnfs.GetHistory)
+			cnfs.services = append(cnfs.services, s)
+			s2 := types.GetString(cnf.HistoryDownloadService, infs.SVSHistoryGet)
+			services.Def.Web(s2, cnfs.GetHistoryFile)
+			cnfs.services = append(cnfs.services, s2)
 		}
 	}
 }

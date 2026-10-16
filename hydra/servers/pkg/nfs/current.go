@@ -32,3 +32,11 @@ func Download(name string) ([]byte, error) {
 	buff, _, err := currentModule.Get(name)
 	return buff, err
 }
+
+// Replace 替换本地NFS服务路径中的文件（保留历史版本）
+func Replace(name string, buff []byte, summary string, user string) (string, error) {
+	if currentModule == nil {
+		return "", fmt.Errorf("本地nfs未初始化或已关闭")
+	}
+	return currentModule.Replace(name, buff, summary, user)
+}
