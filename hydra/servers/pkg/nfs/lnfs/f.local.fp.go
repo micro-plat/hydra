@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
+	"sort"
 	"time"
 
 	"github.com/micro-plat/hydra"
@@ -92,7 +94,21 @@ func (l *local) FPRead() (EFileFPLists, error) {
 			return nil, fmt.Errorf("指纹文件损坏且隔离失败:%w(源错误:%v)", rerr, err)
 		}
 		hydra.G.Log().Errorf("nfs.fp.corrupt 指纹文件损坏已隔离: %s -> %s err:%v", l.fpPath, backup, err)
+		pruneCorruptBackups(l.fpPath)
 		return make(EFileFPLists), nil
 	}
 	return list, nil
+}
+
+//pruneCorruptBackups 清理历史隔离备份，仅保留最近2份
+//（反复损坏/隔离竞态事件不应在本就关注磁盘的模块里无界累积隐藏文件）
+func pruneCorruptBackups(fpPath string) {
+	old, err := filepath.Glob(fpPath + ".corrupt.*")
+	if err != nil || len(old) <= 2 {
+		return
+	}
+	sort.Strings(old) //备份名含UnixNano，字典序即时序
+	for _, f := range old[:len(old)-2] {
+		os.Remove(f)
+	}
 }

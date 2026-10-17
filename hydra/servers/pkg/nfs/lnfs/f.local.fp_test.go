@@ -1,8 +1,11 @@
 package lnfs
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
 	"time"
 )
@@ -60,6 +63,31 @@ func TestFPReadQuarantinesCorruptFile(t *testing.T) {
 	list, err = l.FPRead()
 	if err != nil || len(list) != 0 {
 		t.Fatalf("隔离后二次读取应为空表: %v %d", err, len(list))
+	}
+}
+
+//TestFPReadPrunesCorruptBackups 损坏备份只保留最近2份：反复隔离事件不无界累积隐藏文件
+func TestFPReadPrunesCorruptBackups(t *testing.T) {
+	l := newTestLocal(t)
+	for i := 1; i <= 3; i++ {
+		if err := os.WriteFile(fmt.Sprintf("%s.corrupt.%d", l.fpPath, i), []byte("junk"), 0666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(l.fpPath, []byte(`{"broken`), 0666); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.FPRead(); err != nil {
+		t.Fatal(err)
+	}
+	matches, err := filepath.Glob(l.fpPath + ".corrupt.*")
+	if err != nil || len(matches) != 2 {
+		t.Fatalf("应只保留最近2份备份: %v %v", matches, err)
+	}
+	//字典序最大的两份保留（新隔离的UnixNano名必然最新）
+	sort.Strings(matches)
+	if !strings.HasSuffix(matches[1], ".corrupt.3") {
+		t.Fatalf("保留的应是最新两份: %v", matches)
 	}
 }
 
