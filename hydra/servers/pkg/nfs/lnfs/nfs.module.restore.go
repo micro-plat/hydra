@@ -21,11 +21,20 @@ func (m *Module) RestoreIfArchived(name string) bool {
 	}
 	//Restore内部持archMu→fpMu，不得在持有fpMu时调用（锁序颠倒会死锁）
 	if err := m.Local.Restore(name); err != nil {
+		//并发同伴可能已抢先完成恢复（archMu串行化后本方stat冷存区落空）：
+		//重查活状态，已active则本次视为成功（消除伪Warn与恢复打点丢失）
+		if fx, ok := m.Local.FPS.Get(name); ok {
+			m.Local.fpMu.Lock()
+			still := fx.(*eFileFP).IsArchived()
+			m.Local.fpMu.Unlock()
+			if !still {
+				return true
+			}
+		}
 		//恢复失败（如Windows下文件被占用）：留给下次访问重试
 		hydra.G.Log().Warn("nfs.static.restore.err", name, err)
 		return false
 	}
-	//恢复即一次访问：刷新ATime，否则旧值会让下一轮清扫立即重新归档（抖动）
-	m.Local.Touch(name)
+	//ATime防抖动由restoreTo保证：内部已持fpMu置ATime=now（见f.archive.go），无需再Touch
 	return true
 }

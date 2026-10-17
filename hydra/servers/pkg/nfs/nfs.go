@@ -4,6 +4,7 @@ import (
 	"github.com/micro-plat/hydra/conf/app"
 	"github.com/micro-plat/hydra/conf/server/nfs"
 	"github.com/micro-plat/hydra/global"
+	"github.com/micro-plat/hydra/hydra/servers/pkg/middleware"
 	"github.com/micro-plat/hydra/hydra/servers/pkg/nfs/infs"
 	"github.com/micro-plat/hydra/services"
 	"github.com/micro-plat/lib4go/concurrent/cmap"
@@ -43,6 +44,9 @@ func init() {
 		services.Def.OnSetup(func(c app.IAPPConf) error {
 			//取消服务注册
 			closeNFS(c.GetServerConf().GetServerType())
+			//清除上一轮注册的静态恢复钩子：Disable/配置出错/不适用等提前返回路径都不再持有旧钩子
+			//（适用时下方newNFS会重新注册）
+			middleware.SetStaticMissHook(nil)
 			n, err := c.GetNFSConf()
 			if err != nil {
 				return err

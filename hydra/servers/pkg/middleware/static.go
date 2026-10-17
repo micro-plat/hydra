@@ -58,9 +58,11 @@ func Static() Handler {
 		ctx.Response().AddSpecial("static")
 
 		//静态未命中时尝试NFS透明恢复（归档文件移回工作区后重读；未注册/恢复失败保持原行为）
-		//须用OptionsCheck做磁盘实存检查：Has在AutoRewrite开启时对任意路径兜底返回true，
+		//判空与排除检查前置（纯内存操作）：未注册钩子的部署零开销，磁盘stat最后做；
+		//排除路径不走钩子（无归档语义，避免无效恢复尝试）
+		//实存判定须用OptionsCheck：Has在AutoRewrite开启时对任意路径兜底返回true，
 		//会掩盖未命中导致钩子永不触发（生产mgr-server正是AutoRewrite回落内容错乱的场景）
-		if !static.OptionsCheck(rpath) && staticMissHook != nil && staticMissHook(rpath) {
+		if miss := getStaticMissHook(); miss != nil && !static.IsExclude(rpath) && !static.OptionsCheck(rpath) && miss(rpath) {
 			ctx.Response().AddSpecial("nfs-restore")
 		}
 

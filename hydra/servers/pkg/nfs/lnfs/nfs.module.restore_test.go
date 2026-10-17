@@ -91,3 +91,33 @@ func TestRestoreIfArchivedDoesNotRearchive(t *testing.T) {
 		t.Fatal("恢复后ATime新鲜, 一小时内不应再归档")
 	}
 }
+
+//TestRestoreIfArchivedConcurrent 并发恢复同一归档文件：输家Restore失败后经活状态重查返回true
+func TestRestoreIfArchivedConcurrent(t *testing.T) {
+	m := newRestoreModule(t)
+	m.Local.Update("10.0.0.1:8080")
+	m.Save("docs/a.txt", []byte("v1"))
+	m.Local.Archive("docs/a.txt")
+
+	//channel对齐起点：两协程同时进入RestoreIfArchived，都读到归档态后并发抢恢复
+	start := make(chan struct{})
+	res := make([]bool, 2)
+	done := make(chan struct{}, 2)
+	for i := 0; i < 2; i++ {
+		go func(i int) {
+			<-start
+			res[i] = m.RestoreIfArchived("docs/a.txt")
+			done <- struct{}{}
+		}(i)
+	}
+	close(start)
+	for i := 0; i < 2; i++ {
+		<-done
+	}
+	if !res[0] || !res[1] {
+		t.Fatalf("并发恢复双方都应返回true（输家经重查路径）: %v %v", res[0], res[1])
+	}
+	if fp, ok := m.Local.GetFP("docs/a.txt"); !ok || fp.IsArchived() {
+		t.Fatal("并发恢复后应为active")
+	}
+}
