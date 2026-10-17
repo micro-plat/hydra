@@ -22,6 +22,8 @@ type cnfs struct {
 
 func newNFS(app app.IAPPConf, c *nfs.NFS) *cnfs {
 	currentModule = getNFS(app, c)
+	//注册静态未命中恢复钩子（本地目录模式：静态链路访问归档文件时透明回源）
+	registerStaticRestore(currentModule, c)
 	return &cnfs{c: c,
 		app:      app,
 		infs:     currentModule,
