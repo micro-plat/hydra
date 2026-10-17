@@ -4,6 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"runtime"
+	"time"
+
+	"github.com/micro-plat/hydra"
 )
 
 // FPHas 本地是否存在文件
@@ -46,7 +50,25 @@ func (l *local) FPWrite(content interface{}) error {
 	if os.IsNotExist(s) {
 		os.MkdirAll(l.path, 0777)
 	}
-	return os.WriteFile(l.fpPath, buff, 0666)
+	//原子落盘：先写临时文件再rename顶替，进程被杀至多留下.tmp残骸而不损坏.fp
+	//（rename在Windows/Linux上均可原子顶替已存在的目标文件）
+	tmp := l.fpPath + ".tmp"
+	if err := os.WriteFile(tmp, buff, 0666); err != nil {
+		return err
+	}
+	//Windows下目标文件可能被杀软/索引器瞬时持有，rename报共享冲突（Access denied），
+	//短暂重试规避；Linux的rename原子顶替无此问题，失败立即返回
+	var rerr error
+	for i := 0; i < 3; i++ {
+		if rerr = os.Rename(tmp, l.fpPath); rerr == nil {
+			return nil
+		}
+		if runtime.GOOS != "windows" {
+			return rerr
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return rerr
 }
 
 // FPRead 读取指纹信息
@@ -62,6 +84,15 @@ func (l *local) FPRead() (EFileFPLists, error) {
 	if len(buff) == 0 {
 		return list, nil
 	}
-	err = json.Unmarshal(buff, &list)
-	return list, err
+	if err := json.Unmarshal(buff, &list); err != nil {
+		//损坏隔离：改名保留现场后按空表重建。若直接报错会让check()每轮早退，
+		//FPS永远为空（模块"变砖"）；条目由工作区扫描与冷存收养按磁盘事实兜底恢复
+		backup := fmt.Sprintf("%s.corrupt.%d", l.fpPath, time.Now().UnixNano())
+		if rerr := os.Rename(l.fpPath, backup); rerr != nil {
+			return nil, fmt.Errorf("指纹文件损坏且隔离失败:%w(源错误:%v)", rerr, err)
+		}
+		hydra.G.Log().Errorf("nfs.fp.corrupt 指纹文件损坏已隔离: %s -> %s err:%v", l.fpPath, backup, err)
+		return make(EFileFPLists), nil
+	}
+	return list, nil
 }

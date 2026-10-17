@@ -2,7 +2,9 @@ package lnfs
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"time"
 )
@@ -101,4 +103,48 @@ func (l *local) DeleteArchived(name string) error {
 		return err
 	}
 	return l.FPWrite(l.FPS.Items())
+}
+
+//adoptArchived 冷存收养：.archive中物理存在但FPS无条目的文件，重建为归档条目
+//覆盖.fp元数据整体丢失的事故现场（非原子写截断/误清空）：物理冷存文件悬空无引用时，
+//凭磁盘事实恢复条目，使透明恢复（静态钩子/ensureActive）重新可用
+//幂等性：仅填补缺失键。归档/恢复/删除的各变更方全程保持键存在于FPS（先建条目后移动，
+//或移动后改状态），故与本函数无竞态；新指针尚未共享，构造无需持fpMu（锁序约定见f.local.go头部）
+//ATime/AArchTime按ModTime兜底：真实访问/归档时刻已不可知，取保守近似（与存量扫描兜底同源）
+func (l *local) adoptArchived() (int, error) {
+	archRoot := filepath.Join(l.path, archiveDir)
+	if _, err := os.Stat(archRoot); os.IsNotExist(err) {
+		return 0, nil //冷存区尚未创建：无孤儿可收养
+	}
+	count := 0
+	err := filepath.WalkDir(archRoot, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err //真实IO错误上抛，由check()统一失败重试
+		}
+		if d.IsDir() {
+			return nil
+		}
+		//p = archRoot + 分隔符 + 相对路径；ToSlash统一为FPS键形式（Windows分隔符归一）
+		key := filepath.ToSlash(p[len(archRoot)+1:])
+		if l.FPS.Has(key) {
+			return nil
+		}
+		info, ierr := d.Info()
+		if ierr != nil {
+			return nil //单文件stat失败跳过，下轮check重试
+		}
+		l.FPS.Set(key, &eFileFP{
+			Path:      key,
+			Name:      path.Base(key),
+			Size:      info.Size(),
+			ModTime:   info.ModTime(),
+			Status:    FileStatusArchived,
+			ATime:     info.ModTime(),
+			AArchTime: info.ModTime(),
+			Hosts:     []string{l.currentAddr},
+		})
+		count++
+		return nil
+	})
+	return count, err
 }

@@ -297,6 +297,14 @@ func (l *local) check() error {
 		}
 	}
 
+	//冷存收养：物理存在但FPS/.fp均无条目的冷存文件，重建为归档条目
+	//（.fp元数据整体丢失的事故自愈，恢复透明访问能力；幂等，仅填缺失键）
+	if n, aerr := l.adoptArchived(); aerr != nil {
+		return aerr
+	} else if n > 0 {
+		hydra.G.Log().Infof("nfs.archive.adopt 冷存区孤儿文件收养%d个（.fp元数据丢失自愈）", n)
+	}
+
 	//更新数据
 	l.dirs.Clear()
 	l.dirs.MSet(dirs.GetMap())
