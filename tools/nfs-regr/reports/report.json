@@ -1,0 +1,204 @@
+{
+  "cases": [
+    {
+      "id": "C24",
+      "name": "双实例互配peers：三模式文件双向收敛",
+      "suite": "sync",
+      "status": "PASS",
+      "cost": 4291000000,
+      "steps": [
+        {
+          "desc": "双端各上传",
+          "ok": true
+        },
+        {
+          "desc": "sct A→B收敛",
+          "ok": true
+        },
+        {
+          "desc": "ref B→A收敛",
+          "ok": true
+        },
+        {
+          "desc": "ver A→B收敛(latest)",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "C25",
+      "name": "删除防复活：墓碑传播→对端删除收敛",
+      "suite": "sync",
+      "status": "PASS",
+      "cost": 5193000000,
+      "steps": [
+        {
+          "desc": "A上传",
+          "ok": true
+        },
+        {
+          "desc": "先收敛到B",
+          "ok": true
+        },
+        {
+          "desc": "A删除",
+          "ok": true,
+          "note": "code=200"
+        },
+        {
+          "desc": "墓碑传播：B侧404且落墓碑",
+          "ok": true,
+          "note": "get=404 tomb=true"
+        }
+      ]
+    },
+    {
+      "id": "C26",
+      "name": "对端失联重启：水位增量追赶+snapshot校准",
+      "suite": "sync",
+      "status": "PASS",
+      "cost": 5516000000,
+      "steps": [
+        {
+          "desc": "A上传",
+          "ok": true
+        },
+        {
+          "desc": "失联期间A继续写入",
+          "ok": true,
+          "note": "{\"content_ver\":0,\"ext\":\"txt\",\"file_id\":\"\",\"md5\":\"f597416b606283e93c9ba3602aea4509\",\"mode\":0,\"name\":\"off2.txt\",\"path\":\"/source/sct/s/off2.txt\",\"ref_id\":\"\",\"size\":14,\"status\":\"active\",\"ver_id\":\"\"}"
+        },
+        {
+          "desc": "B重启后增量追赶（off.txt）",
+          "ok": true
+        },
+        {
+          "desc": "B重启后增量追赶（off2.txt）",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "C37",
+      "name": "content_ver平局：md5同仅并hosts；不同记conflict且定向收敛不震荡",
+      "suite": "sync",
+      "status": "FAIL",
+      "cost": 17314000000,
+      "steps": [
+        {
+          "desc": "双端上传（B先行）",
+          "ok": true
+        },
+        {
+          "desc": "双端上传（A后行）",
+          "ok": true,
+          "note": "{\"content_ver\":0,\"ext\":\"txt\",\"file_id\":\"\",\"md5\":\"96bd4d33fc294bcbcdeb602cb99200c9\",\"mode\":0,\"name\":\"diff.txt\",\"path\":\"/source/sct/tie/diff.txt\",\"ref_id\":\"\",\"size\":6,\"status\":\"active\",\"ver_id\":\"\"}"
+        },
+        {
+          "desc": "异内容平局两侧收敛一致",
+          "ok": false
+        },
+        {
+          "desc": "收敛后不再震荡（稳定3秒）",
+          "ok": true
+        },
+        {
+          "desc": "conflict事件落库（≥1侧，败方定向收敛留痕）",
+          "ok": true,
+          "note": "A=false B=true"
+        },
+        {
+          "desc": "同内容平局收敛且内容不变",
+          "ok": true
+        },
+        {
+          "desc": "同内容平局不记conflict（仅并hosts）",
+          "ok": true,
+          "note": "A=false B=false"
+        }
+      ]
+    },
+    {
+      "id": "C38",
+      "name": "墓碑确认制GC：未确认不清；失联对端在世不清；重连不复活",
+      "suite": "sync",
+      "status": "FAIL",
+      "cost": 23924000000,
+      "steps": [
+        {
+          "desc": "A上传",
+          "ok": true
+        },
+        {
+          "desc": "先收敛到B",
+          "ok": true
+        },
+        {
+          "desc": "删除收敛（B落墓碑）",
+          "ok": true
+        },
+        {
+          "desc": "对端未确认：A墓碑不清（D18确认制）",
+          "ok": true
+        },
+        {
+          "desc": "重连后A墓碑确认清除",
+          "ok": false
+        },
+        {
+          "desc": "B侧重连不复活（仍404）",
+          "ok": true
+        }
+      ]
+    },
+    {
+      "id": "C40",
+      "name": "墓碑与重传/更新并发：删后重传不被迟到墓碑误杀；墓碑ver高删除胜",
+      "suite": "sync",
+      "status": "PASS",
+      "cost": 6778000000,
+      "steps": [
+        {
+          "desc": "G上传v1",
+          "ok": true
+        },
+        {
+          "desc": "v1收敛到H",
+          "ok": true
+        },
+        {
+          "desc": "G删除收敛（H 404）",
+          "ok": true
+        },
+        {
+          "desc": "删后重传（cv接续=1）",
+          "ok": true,
+          "note": "{\"content_ver\":1,\"ext\":\"txt\",\"file_id\":\"\",\"md5\":\"1b267619c4812cc46ee281747884ca50\",\"mode\":0,\"name\":\"c40.txt\",\"path\":\"/source/sct/s/c40.txt\",\"ref_id\":\"\",\"size\":2,\"status\":\"active\",\"ver_id\":\"\"}"
+        },
+        {
+          "desc": "重传不被迟到墓碑误杀（H侧收到v2）",
+          "ok": true
+        },
+        {
+          "desc": "更高墓碑删除胜（G侧404）",
+          "ok": true
+        },
+        {
+          "desc": "并发conflict明细由C37与单测覆盖",
+          "ok": true,
+          "note": "conflict明细由C37验证；tomb-vs-newer-local由mnfs单元测试覆盖"
+        }
+      ]
+    }
+  ],
+  "env": {
+    "when": "2026-10-25 21:10:25",
+    "goos": "windows",
+    "arch": "amd64",
+    "work_dir": "C:\\Users\\yanglei\\AppData\\Local\\Temp\\nfs-regr-20261025-210922",
+    "total_cost": "1m3.018s",
+    "pass": 4,
+    "fail": 2,
+    "skip": 0
+  }
+}
