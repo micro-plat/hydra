@@ -199,8 +199,48 @@ func (s *Server) readTunnel(conn *websocket.Conn) {
 			if sess != nil {
 				sess.pong()
 			}
+		case frameEvent:
+			if sess == nil {
+				s.writeRaw(conn, &Frame{Type: frameError, Error: "event before register"})
+				continue
+			}
+			if frame.Path == "" || !strings.HasPrefix(frame.Path, "/") {
+				sess.write(&Frame{Type: frameError, ID: frame.ID, Error: "event requires absolute path"})
+				continue
+			}
+			go s.handleEvent(sess, frame)
 		}
 	}
+}
+
+// handleEvent 处理客户端主动上行的事件帧:分发到本地 hydra.S.WSS(...) 服务并回 event_ack。
+// 事件不占用 pending 请求表;未收到 ack 前客户端可按业务语义重发,幂等由业务层保证。
+func (s *Server) handleEvent(sess *session, frame *Frame) {
+	begin := time.Now()
+	if frame.ID == "" {
+		frame.ID = uuid.New().String()
+	}
+	method := frame.Method
+	if method == "" {
+		method = http.MethodPost
+	}
+	fullPath := pathWithQuery(frame.Path, frame.Query)
+	s.log.Info("wss.server.event:", shortID(frame.ID), method, fullPath, "from", sess.group+":"+sess.id)
+	status, _, body, err := dispatch(s.engine, method, frame.Path, frame.Query, frame.Body, frame.Header)
+	ack := &Frame{Type: frameEventAck, ID: frame.ID, Status: statusOr(status, http.StatusOK), Body: body}
+	if err != nil {
+		ack.Status = statusOr(status, http.StatusInternalServerError)
+		ack.Error = err.Error()
+	}
+	if writeErr := sess.write(ack); writeErr != nil {
+		s.log.Error("wss.server.event.ack:", method, fullPath, shortID(frame.ID), writeErr)
+		return
+	}
+	if err != nil {
+		s.log.Error("wss.server.event:", method, fullPath, ack.Status, costSince(begin), err)
+		return
+	}
+	s.log.Info("wss.server.event:", method, fullPath, ack.Status, costSince(begin))
 }
 
 func (s *Server) heartbeat(sess *session) {

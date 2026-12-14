@@ -44,6 +44,13 @@ func Static() Handler {
 			return
 		}
 
+		//NFS内部区（冷存/回收/历史/临时/元数据库）不对外：即使命中静态根也直接404
+		//（未开启NFS本地模式时零开销短路）
+		if isNFSInternalExclude(rpath) {
+			ctx.Response().Abort(http.StatusNotFound, fmt.Errorf("文件不存在:%s", rpath))
+			return
+		}
+
 		// 判断是否为 HTTP 远程路径
 		if strings.HasPrefix(static.Path, "http://") || strings.HasPrefix(static.Path, "https://") {
 			// 从 HTTP 远程服务下载静态文件

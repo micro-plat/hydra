@@ -10,6 +10,12 @@ type FileInfo struct {
 	Status  string `json:"status,omitempty"`
 	ModTime string `json:"time,omitempty"`
 	Size    int64  `json:"size"`
+	//模式化新增字段（列表响应增强，旧消费方可忽略）
+	Mode       int    `json:"mode,omitempty"`          //0零散/1版本/2标识
+	RefID      string `json:"ref_id,omitempty"`        //标识（模式一/二）
+	VerID      string `json:"ver_id,omitempty"`        //版本标识（模式一）
+	FileID     string `json:"file_id,omitempty"`       //文件ID（模式二）
+	ContentVer int64  `json:"content_ver,omitempty"`   //内容版本（同步判据）
 }
 
 func (f *FileInfo) Copy() *FileInfo {

@@ -8,8 +8,8 @@ import (
 	"github.com/micro-plat/hydra/hydra/servers/pkg/nfs/infs"
 )
 
-//registerStaticRestore 注册静态未命中恢复钩子（仅本地目录模式）
-//在newNFS构建本地模块后调用；http远程代理模式与OBS无归档语义，不注册
+//registerStaticRestore 注册静态未命中恢复钩子（含本地层的工作区模式）
+//在newNFS构建本地模块后调用；http远程代理模式无本地工作区，不注册
 func registerStaticRestore(m infs.Infs, c *nfs.NFS) {
 	hook := newStaticRestoreHook(m, c)
 	if hook == nil {
@@ -21,7 +21,9 @@ func registerStaticRestore(m infs.Infs, c *nfs.NFS) {
 
 //newStaticRestoreHook 构建静态未命中恢复函数，不适用场景返回nil（不注册）
 func newStaticRestoreHook(m infs.Infs, c *nfs.NFS) func(rpath string) bool {
-	//http远程代理模式无本地工作区，归档语义不成立
+	//http远程代理模式无本地工作区，归档语义不成立。
+	//云配置（OBS/OSS）现为冷热分层：工作区在本地热层（静态服务面落本地盘），
+	//未命中+归档行=冷层透明拉回热层——与纯本地同一语义，照常注册
 	if strings.HasPrefix(c.Local, "http://") || strings.HasPrefix(c.Local, "https://") {
 		return nil
 	}
@@ -29,7 +31,7 @@ func newStaticRestoreHook(m infs.Infs, c *nfs.NFS) func(rpath string) bool {
 	if strings.Trim(c.Domain, "/") == "" {
 		return nil
 	}
-	//可选接口断言拿恢复能力：不改infs.Infs接口，obs等无归档语义的实现不受影响
+	//可选接口断言拿恢复能力：不改infs.Infs接口，无归档语义的实现不受影响
 	r, ok := m.(interface{ RestoreIfArchived(name string) bool })
 	if !ok {
 		return nil

@@ -1,8 +1,12 @@
 package nfs
 
 import (
+	"strings"
+
+	"github.com/micro-plat/hydra"
 	"github.com/micro-plat/hydra/conf/app"
 	"github.com/micro-plat/hydra/conf/server/nfs"
+	"github.com/micro-plat/hydra/context"
 	"github.com/micro-plat/hydra/global"
 	"github.com/micro-plat/hydra/hydra/servers/pkg/middleware"
 	"github.com/micro-plat/hydra/hydra/servers/pkg/nfs/infs"
@@ -21,14 +25,29 @@ type cnfs struct {
 	infs     infs.Infs
 }
 
-func newNFS(app app.IAPPConf, c *nfs.NFS) *cnfs {
-	currentModule = getNFS(app, c)
+func newNFS(app app.IAPPConf, c *nfs.NFS) (*cnfs, error) {
+	//已废止选项启动告警（conf 层归集：代码选项 WithUpload/WithRename… 与旧 JSON 字段
+	//diableUpload 等）——不打印则"留启动告警"承诺落空，运维无从感知语义变更
+	for _, w := range c.DeprecatedWarnings {
+		hydra.G.Log().Warn("nfs.deprecated.option", w)
+	}
+	m, err := getNFS(app, c)
+	if err != nil {
+		return nil, err
+	}
+	currentModule = m
+	//本地目录模式：内部区（冷存/回收/历史/临时/元数据库）对静态服务面不可见
+	if !strings.HasPrefix(c.Local, "http://") && !strings.HasPrefix(c.Local, "https://") {
+		middleware.SetStaticInternalExcludes(true)
+		//标准布局（静态根=NFS根父目录+Domain前缀）下内部区URL带域前缀，判排除须一并剥离
+		middleware.SetStaticInternalPrefix(c.Domain)
+	}
 	//注册静态未命中恢复钩子（本地目录模式：静态链路访问归档文件时透明回源）
-	registerStaticRestore(currentModule, c)
+	registerStaticRestore(m, c)
 	return &cnfs{c: c,
 		app:      app,
-		infs:     currentModule,
-		services: make([]string, 0, 8)}
+		infs:     m,
+		services: make([]string, 0, 8)}, nil
 }
 func (c *cnfs) Start() error {
 	return c.infs.Start()
@@ -45,8 +64,9 @@ func init() {
 			//取消服务注册
 			closeNFS(c.GetServerConf().GetServerType())
 			//清除上一轮注册的静态恢复钩子：Disable/配置出错/不适用等提前返回路径都不再持有旧钩子
-			//（适用时下方newNFS会重新注册）
+			//（适用时下方newNFS会重新注册）；内部区排除开关与域前缀一并复位，避免热更残留
 			middleware.SetStaticMissHook(nil)
+			middleware.SetStaticInternalExcludes(false)
 			n, err := c.GetNFSConf()
 			if err != nil {
 				return err
@@ -55,13 +75,16 @@ func init() {
 				return nil
 			}
 
-			//构建并缓存nfs
-			cnfs := newNFS(c, n)
-			nfsCaches.Set(c.GetServerConf().GetServerType(), cnfs)
+			//构建并缓存nfs（构建失败阻断启动：存储/元数据库不可用须暴露而非静默降级）
+			nf, err := newNFS(c, n)
+			if err != nil {
+				return err
+			}
+			nfsCaches.Set(c.GetServerConf().GetServerType(), nf)
 
 			//注册服务
-			registry(c.GetServerConf().GetServerType(), cnfs, n)
-			cnfs.infs.Registry(c.GetServerConf().GetServerType())
+			registry(c.GetServerConf().GetServerType(), nf, n)
+			nf.infs.Registry(c.GetServerConf().GetServerType())
 			return nil
 		}, global.API, global.Web)
 
@@ -102,132 +125,67 @@ func closeNFS(tp string) error {
 
 }
 
-func registry(tp string, cnfs *cnfs, cnf *nfs.NFS) {
-	if tp == global.API {
-		//注册服务
-		if !cnf.DiableUpload {
-			s := types.GetString(cnf.UploadService, infs.SVSUpload)
-			services.Def.API(s, cnfs.Upload)
-			cnfs.services = append(cnfs.services, s)
-		}
+//routeDesc 服务路由描述（enable=false 或 path 为空不注册）
+type routeDesc struct {
+	enable bool
+	path   string
+	h      func(ctx context.IContext) interface{}
+}
 
-		if cnf.AllowDownload {
-			s := types.GetString(cnf.DownloadService, infs.SVSDonwload)
-			services.Def.API(s, cnfs.Download)
-			cnfs.services = append(cnfs.services, s)
-		}
-		if cnf.AllowListFile {
-			s := types.GetString(cnf.ListFileService, infs.SVSList)
-			services.Def.API(s, cnfs.GetFileList)
-			cnfs.services = append(cnfs.services, s)
-		}
+//routeDescs 全量路由表：旧端点沿用开关+默认路径；三模式新端点显式配置服务名才注册
+func (c *cnfs) routeDescs(cnf *nfs.NFS) []routeDesc {
+	return []routeDesc{
+		//旧端点（行为不变；/nfs/upload 与 /nfs/create/:dir/:ndir 已下线，D12 §9.5）
+		{cnf.AllowDownload, types.GetString(cnf.DownloadService, infs.SVSDonwload), c.Download},
+		{cnf.AllowListFile, types.GetString(cnf.ListFileService, infs.SVSList), c.GetFileList},
+		{cnf.AllowListDir, types.GetString(cnf.ListDirService, infs.SVSDir), c.GetDirList},
+		{cnf.AllowPreview, types.GetString(cnf.PreviewService, infs.SVSPreview), c.GetPDF4Preview},
+		{cnf.AllowScaleImage, types.GetString(cnf.ScaleImageService, infs.SVSScalrImage), c.ImgScale},
+		{cnf.AllowCreateDir, types.GetString(cnf.CreateDirService, infs.SVSCreateDir), c.CreateDir},
+		{cnf.AllowReplace, types.GetString(cnf.ReplaceService, infs.SVSReplace), c.Replace},
+		{cnf.AllowHistory, types.GetString(cnf.HistoryListService, infs.SVSHistoryList), c.GetHistory},
+		{cnf.AllowHistory, types.GetString(cnf.HistoryDownloadService, infs.SVSHistoryGet), c.GetHistoryFile},
 
-		if cnf.AllowListDir {
-			s := types.GetString(cnf.ListDirService, infs.SVSDir)
-			services.Def.API(s, cnfs.GetDirList)
-			cnfs.services = append(cnfs.services, s)
-		}
+		//三模式上传端点
+		{cnf.UploadSctService != "", cnf.UploadSctService, c.UploadSct},
+		{cnf.UploadVerService != "", cnf.UploadVerService, c.UploadVer},
+		{cnf.UploadRefService != "", cnf.UploadRefService, c.UploadRef},
 
-		if cnf.AllowPreview {
-			s := types.GetString(cnf.PreviewService, infs.SVSPreview)
-			services.Def.API(s, cnfs.GetPDF4Preview)
-			cnfs.services = append(cnfs.services, s)
-		}
+		//版本端点族
+		{cnf.VerLatestService != "", cnf.VerLatestService, c.VerLatest},
+		{cnf.VerGetService != "", cnf.VerGetService, c.VerGet},
+		{cnf.VerListService != "", cnf.VerListService, c.VerList},
 
-		if cnf.AllowScaleImage {
-			s := types.GetString(cnf.ScaleImageService, infs.SVSScalrImage)
-			services.Def.API(s, cnfs.ImgScale)
-			cnfs.services = append(cnfs.services, s)
-		}
-		if cnf.AllowCreateDir {
-			s := types.GetString(cnf.CreateDirService, infs.SVSCreateDir)
-			services.Def.API(s, cnfs.CreateDir)
-			cnfs.services = append(cnfs.services, s)
-		}
+		//标识端点族
+		{cnf.RefListService != "", cnf.RefListService, c.RefList},
+		{cnf.RefGetService != "", cnf.RefGetService, c.RefGet},
+		{cnf.RefDeleteService != "", cnf.RefDeleteService, c.RefDelete},
 
-		if cnf.AllowRenameDir {
-			s := types.GetString(cnf.RenameDirService, infs.SVSRenameDir)
-			services.Def.API(s, cnfs.RenameDir)
-			cnfs.services = append(cnfs.services, s)
-		}
+		//回收站端点族
+		{cnf.RecycleListService != "", cnf.RecycleListService, c.RecycleList},
+		{cnf.RecycleRestoreService != "", cnf.RecycleRestoreService, c.RecycleRestore},
 
-		if cnf.AllowReplace {
-			s := types.GetString(cnf.ReplaceService, infs.SVSReplace)
-			services.Def.API(s, cnfs.Replace)
-			cnfs.services = append(cnfs.services, s)
-		}
-		if cnf.AllowHistory {
-			s := types.GetString(cnf.HistoryListService, infs.SVSHistoryList)
-			services.Def.API(s, cnfs.GetHistory)
-			cnfs.services = append(cnfs.services, s)
-			s2 := types.GetString(cnf.HistoryDownloadService, infs.SVSHistoryGet)
-			services.Def.API(s2, cnfs.GetHistoryFile)
-			cnfs.services = append(cnfs.services, s2)
-		}
+		//通用读取与业务清理端点
+		{cnf.GetService != "", cnf.GetService, c.GetFile},
+		{cnf.DeleteService != "", cnf.DeleteService, c.DeleteSVC},
+		{cnf.DeleteBatchService != "", cnf.DeleteBatchService, c.DeleteBatch},
 	}
+}
 
-	if tp == global.Web {
-
-		if !cnf.DiableUpload {
-			s := types.GetString(cnf.UploadService, infs.SVSUpload)
-			services.Def.Web(s, cnfs.Upload)
-			cnfs.services = append(cnfs.services, s)
+//registry 注册服务路由（API 与 Web 同表；逐项记录已注册路径供反注册）
+func registry(tp string, c *cnfs, cnf *nfs.NFS) {
+	if tp != global.API && tp != global.Web {
+		return
+	}
+	for _, r := range c.routeDescs(cnf) {
+		if !r.enable || r.path == "" {
+			continue
 		}
-
-		if cnf.AllowDownload {
-			s := types.GetString(cnf.DownloadService, infs.SVSDonwload)
-			services.Def.Web(s, cnfs.Download)
-			cnfs.services = append(cnfs.services, s)
+		if tp == global.API {
+			services.Def.API(r.path, r.h)
+		} else {
+			services.Def.Web(r.path, r.h)
 		}
-
-		if cnf.AllowListFile {
-			s := types.GetString(cnf.ListFileService, infs.SVSList)
-			services.Def.Web(s, cnfs.GetFileList)
-			cnfs.services = append(cnfs.services, s)
-		}
-
-		if cnf.AllowListDir {
-			s := types.GetString(cnf.ListDirService, infs.SVSDir)
-			services.Def.Web(s, cnfs.GetDirList)
-			cnfs.services = append(cnfs.services, s)
-		}
-
-		if cnf.AllowPreview {
-			s := types.GetString(cnf.PreviewService, infs.SVSPreview)
-			services.Def.Web(s, cnfs.GetPDF4Preview)
-			cnfs.services = append(cnfs.services, s)
-		}
-
-		if cnf.AllowScaleImage {
-			s := types.GetString(cnf.ScaleImageService, infs.SVSScalrImage)
-			services.Def.Web(s, cnfs.ImgScale)
-			cnfs.services = append(cnfs.services, s)
-		}
-
-		if cnf.AllowCreateDir {
-			s := types.GetString(cnf.CreateDirService, infs.SVSCreateDir)
-			services.Def.Web(s, cnfs.CreateDir)
-			cnfs.services = append(cnfs.services, s)
-		}
-
-		if cnf.AllowRenameDir {
-			s := types.GetString(cnf.RenameDirService, infs.SVSRenameDir)
-			services.Def.Web(s, cnfs.RenameDir)
-			cnfs.services = append(cnfs.services, s)
-		}
-
-		if cnf.AllowReplace {
-			s := types.GetString(cnf.ReplaceService, infs.SVSReplace)
-			services.Def.Web(s, cnfs.Replace)
-			cnfs.services = append(cnfs.services, s)
-		}
-		if cnf.AllowHistory {
-			s := types.GetString(cnf.HistoryListService, infs.SVSHistoryList)
-			services.Def.Web(s, cnfs.GetHistory)
-			cnfs.services = append(cnfs.services, s)
-			s2 := types.GetString(cnf.HistoryDownloadService, infs.SVSHistoryGet)
-			services.Def.Web(s2, cnfs.GetHistoryFile)
-			cnfs.services = append(cnfs.services, s2)
-		}
+		c.services = append(c.services, r.path)
 	}
 }

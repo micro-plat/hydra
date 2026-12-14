@@ -61,9 +61,16 @@ func TestNewStaticRestoreHook(t *testing.T) {
 	if h := newStaticRestoreHook(&fakeRestorer{}, &nfs.NFS{Local: "d:/upload"}); h != nil {
 		t.Fatal("Domain为空不应构建钩子")
 	}
-	//无恢复能力的模块（如OBS）不注册
+	//无恢复能力的模块不注册
 	if h := newStaticRestoreHook(&fakePlain{}, &nfs.NFS{Local: "d:/upload", Domain: "/source"}); h != nil {
 		t.Fatal("无RestoreIfArchived实现不应构建钩子")
+	}
+	//云配置（冷热分层）工作区在本地热层：静态未命中恢复语义成立，应注册
+	if h := newStaticRestoreHook(&fakeRestorer{}, &nfs.NFS{Local: "bucket-x", CloudNFS: "OBS", Domain: "/source"}); h == nil {
+		t.Fatal("冷热分层模式（工作区本地热层）应构建钩子")
+	}
+	if h := newStaticRestoreHook(&fakeRestorer{}, &nfs.NFS{Local: "bucket-x", CloudNFS: "aliyun-oss", Domain: "/source"}); h == nil {
+		t.Fatal("aliyun-oss 冷热分层模式应构建钩子")
 	}
 	//本地目录模式：钩子剥离Domain后透传给模块
 	f := &fakeRestorer{}

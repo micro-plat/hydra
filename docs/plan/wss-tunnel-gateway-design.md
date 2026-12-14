@@ -770,6 +770,8 @@ request      server -> client，转发 HTTP 请求
 response     client -> server，返回 HTTP 响应
 ping/pong    心跳
 error        双向错误
+event        client -> server，客户端主动上行事件（本项目扩展）：分发到本地服务处理
+event_ack    server -> client，事件处理结果的确认（本项目扩展）：携带 status/body/error
 ```
 
 `chunk/cancel/unregister` 暂不作为第一版必需帧，后续需要大 body 分片、主动取消或显式注销时再扩展。

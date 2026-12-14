@@ -19,9 +19,6 @@ const (
 	DIR = "dir"
 )
 const (
-	//SVSUpload 用户端上传文件
-	SVSUpload = "/nfs/upload"
-
 	SVSPreview = "/nfs/preview"
 
 	//SVSDonwload 用户端下载文件
@@ -39,8 +36,37 @@ const (
 	//SVSCreateDir 创建文件目录
 	SVSCreateDir = "/nfs/create/:dir"
 
-	//SVSRenameDir 重命名文件目录
+	//SVSRenameDir 已下线（本就是死功能），常量保留供反注册兼容
 	SVSRenameDir = "/nfs/create/:dir/:ndir"
+
+	//SVSUpload 用户端上传文件（旧端点已下线 D12；常量保留供代理转发缺省目标与文档引用）
+	SVSUpload = "/nfs/upload"
+
+	//SVSGet 通用认证读取（任意逻辑路径，归档自动恢复）
+	SVSGet = "/nfs/get"
+
+	//SVSUploadSct/Ver/Ref 三模式上传端点（独立开关，显式配置才注册）
+	SVSUploadSct = "/nfs/upload/sct"
+	SVSUploadVer = "/nfs/upload/ver"
+	SVSUploadRef = "/nfs/upload/ref"
+
+	//SVSVerLatest/Get/List 版本端点族
+	SVSVerLatest = "/nfs/ver/latest"
+	SVSVerGet = "/nfs/ver/get"
+	SVSVerList = "/nfs/ver/list"
+
+	//SVSRefList/Get/Delete 标识端点族
+	SVSRefList   = "/nfs/ref/list"
+	SVSRefGet    = "/nfs/ref/get"
+	SVSRefDelete = "/nfs/ref/delete"
+
+	//SVSRecycleList/Restore 回收站端点族
+	SVSRecycleList = "/nfs/recycle/list"
+	SVSRecycleRestore = "/nfs/recycle/restore"
+
+	//SVSDelete/DeleteBatch 业务清理端点
+	SVSDelete = "/nfs/delete"
+	SVSDeleteBatch = "/nfs/delete/batch"
 
 	//SVSReplace 替换文件（保留历史版本）
 	SVSReplace = "/nfs/replace"
@@ -51,17 +77,14 @@ const (
 	//SVSHistoryGet 下载指定历史版本
 	SVSHistoryGet = "/nfs/history/get"
 
-	//获取远程文件的指纹信息
-	RMT_FP_GET = "/_/nfs/fp/get"
-
-	//推送指纹数据
-	RMT_FP_NOTIFY = "/_/nfs/fp/notify"
-
-	//拉取指纹列表
-	RMT_FP_QUERY = "/_/nfs/fp/query"
-
-	//获取远程文件数据
+	//获取远程文件数据（按需拉内容：归档自动恢复+流式）
 	RMT_FILE_DOWNLOAD = "/_/nfs/file/download"
+
+	//增量同步：sync_log 水位拉变更行+墓碑
+	RMT_SYNC_DELTA = "/_/nfs/sync/delta"
+
+	//全量校准（files+墓碑），兜底增量漂移
+	RMT_SYNC_SNAPSHOT = "/_/nfs/sync/snapshot"
 )
 
 var mimeTypes = map[string]string{
@@ -445,5 +468,9 @@ var mimeTypes = map[string]string{
 
 func GetContentType(path string) string {
 	ftp := strings.ToLower(strings.Trim(filepath.Ext(path), "."))
-	return mimeTypes[ftp]
+	if v, ok := mimeTypes[ftp]; ok && v != "" {
+		return v
+	}
+	//未命中一律返二进制流（修存量缺陷：原先返回空串导致响应无 Content-Type）
+	return "application/octet-stream"
 }

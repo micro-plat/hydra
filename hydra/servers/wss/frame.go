@@ -35,4 +35,6 @@ const (
 	framePing        = "ping"
 	framePong        = "pong"
 	frameError       = "error"
+	frameEvent       = "event"
+	frameEventAck    = "event_ack"
 )

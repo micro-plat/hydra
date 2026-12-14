@@ -49,44 +49,44 @@ func fileTypeVerify(url string) (string, string, string) {
 	fileName := path.Base(url)  //获取文件名带后缀
 	filesuffix := path.Ext(url) //文件后缀
 
-	if strings.Contains(url, ".pdf") {
+	//统一按后缀判定：旧实现 Contains(url,x) 会把路径中任意位置的子串误判为类型
+	//（如 /docs/pdf报告.docx 命中 pdf、/jpg说明.txt 命中 image）
+	hasSuffix := func(exts ...string) bool {
+		for _, x := range exts {
+			//多段后缀（.tar.gz）按文件名 HasSuffix；单段后缀用 Ext 精确比较
+			if strings.Count(x, ".") > 1 {
+				if strings.HasSuffix(fileName, x) {
+					return true
+				}
+				continue
+			}
+			if filesuffix == x {
+				return true
+			}
+		}
+		return false
+	}
+
+	if filesuffix == ".pdf" {
 		return "pdf", ".pdf", fileName
 	}
-
-	for _, x := range officeEtx {
-		if filesuffix == x {
-			return "office", x, fileName
-		}
+	if hasSuffix(officeEtx...) {
+		return "office", filesuffix, fileName
 	}
-
-	for _, x := range imageEtx {
-		if strings.Contains(url, x) {
-			return "image", x, fileName
-		}
+	if hasSuffix(imageEtx...) {
+		return "image", filesuffix, fileName
 	}
-
-	for _, x := range cadEtx {
-		if strings.Contains(url, x) {
-			return "cad", x, fileName
-		}
+	if hasSuffix(cadEtx...) {
+		return "cad", filesuffix, fileName
 	}
-
-	for _, x := range achieveEtx {
-		if strings.Contains(url, x) {
-			return "achieve", x, fileName
-		}
+	if hasSuffix(achieveEtx...) {
+		return "achieve", filesuffix, fileName
 	}
-
-	for _, x := range txtEtx {
-		if strings.Contains(url, x) {
-			return "txt", x, fileName
-		}
+	if hasSuffix(txtEtx...) {
+		return "txt", filesuffix, fileName
 	}
-
-	for _, x := range videoEtx {
-		if strings.Contains(url, x) {
-			return "video", x, fileName
-		}
+	if hasSuffix(videoEtx...) {
+		return "video", filesuffix, fileName
 	}
 
 	return "", "", fileName

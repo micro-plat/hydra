@@ -58,17 +58,22 @@ func convertToPDF(dir string, filePath string) (string, error) {
 		tmp += "." + paths[i]
 	}
 	resultPath := getPDFPathByName(dir, tmp[1:])
+	//命令成功不代表产物存在（字体缺失/文档损坏时 soffice 可能退出码0且无产物）
+	if ok, _ := pathExists(resultPath); !ok {
+		return "", fmt.Errorf("文档转换失败(无产物):%s", path.Base(filePath))
+	}
 	return resultPath, nil
 }
 
 func executeCMD(commandName string, params []string) (string, error) {
+	var stdout, stderr bytes.Buffer
 	cmd := exec.Command(commandName, params...)
-	buf, err := cmd.Output()
-	w := bytes.NewBuffer(nil)
-	cmd.Stderr = w
-	if err != nil {
-		return "", fmt.Errorf("命令执行失败：%w %s %s", err, commandName, strings.Join(params, " "))
+	//须在 Run 前接管输出：旧实现 cmd.Output() 先执行完命令才设 Stderr，错误详情永远丢失
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("命令执行失败：%w %s %s %s", err, commandName, strings.Join(params, " "), stderr.String())
 	}
-	return string(buf), nil
+	return stdout.String(), nil
 
 }

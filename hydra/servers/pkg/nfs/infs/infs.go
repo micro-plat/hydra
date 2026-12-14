@@ -4,6 +4,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/micro-plat/lib4go/types"
 )
 
 type Infs interface {
@@ -29,6 +31,17 @@ type Infs interface {
 //处理多级目录
 func MultiPath(path string) string {
 	return strings.Trim(strings.ReplaceAll(path, "|", "/"), "/")
+}
+
+//HeaderOf 大小写不敏感取请求头：net/http 将入站键规范化为 X-Nfs-Token 形式，
+//按字面量 X-NFS-Token 直接查 XMap（大小写敏感）会漏（RFC 7230 头名不区分大小写）
+func HeaderOf(headers types.XMap, name string) string {
+	for k, v := range headers {
+		if strings.EqualFold(k, name) {
+			return types.GetString(v, "")
+		}
+	}
+	return ""
 }
 
 //处理多级目录

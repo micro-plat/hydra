@@ -10,11 +10,13 @@
 package mcp
 
 import (
+	"net/http"
 	"reflect"
 	"strings"
 
 	"github.com/micro-plat/hydra/context"
 	"github.com/micro-plat/hydra/services"
+	"github.com/micro-plat/lib4go/errs"
 )
 
 // iContextType context.IContext 接口的反射类型，用于判断第1参是否实现该接口。
@@ -55,11 +57,13 @@ func recognizeTyped(i interface{}) (reqType, respType reflect.Type, ok bool) {
 
 // wrapValue 按 req 类型把 typed 函数值包装为 context.Handler：Bind req、调原方法、
 // 返回值经框架 WriteAny（error 走 400 分支，与旧签名语义一致）。
+// Bind 失败消息为框架生成的安全文本(字段名+is required 类), 用 NewResult 透出走 IResult 分支不脱敏;
+// 业务 error 原样返回(非业务码错误仍由框架脱敏, 防 SQL 等内部细节泄露)。
 func wrapValue(fn reflect.Value, reqType reflect.Type) context.Handler {
 	return func(ctx context.IContext) interface{} {
 		ptr := newPtr(reqType)
 		if err := ctx.Request().Bind(ptr); err != nil {
-			return err
+			return errs.NewResultf(http.StatusBadRequest, "%s", err.Error())
 		}
 		var reqVal reflect.Value
 		if reqType.Kind() == reflect.Ptr {
